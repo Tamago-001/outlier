@@ -1,0 +1,3311 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>OUTLIER — 本家再現 P2P エディション (軽量化 &amp; 全マップ拡張・当たり判定対応)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --amber: #f5b841;
+      --crimson: #ff4655;
+      --emerald: #10b981;
+      --bg: #080b10;
+      --panel: rgba(10, 14, 20, 0.86);
+      --text: #f3f1ea;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: 'Noto Sans JP', 'Inter', system-ui, sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    input, textarea, select { user-select: text; -webkit-user-select: text; }
+    .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+    #game-canvas {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      display: block; outline: none; cursor: grab; touch-action: none;
+    }
+    #game-canvas:active { cursor: grabbing; }
+    #game-canvas.fps-cursor { cursor: crosshair; }
+
+    /* Subtle CRT & Vignette */
+    #fx-vignette {
+      position: fixed; inset: 0; pointer-events: none; z-index: 4;
+      background: radial-gradient(ellipse at center, transparent 58%, rgba(3, 5, 8, 0.56) 100%);
+      transition: opacity 0.2s ease;
+    }
+    #fx-grain {
+      position: fixed; inset: 0; pointer-events: none; z-index: 3; opacity: 0.038;
+      background-image: repeating-linear-gradient(0deg, rgba(255,255,255,0.7) 0px, transparent 1px, transparent 3px);
+    }
+    .fx-off { opacity: 0 !important; }
+
+    /* Warning Stripe Accent */
+    .hazard-stripe {
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(245, 184, 65, 0.85),
+        rgba(245, 184, 65, 0.85) 8px,
+        rgba(12, 15, 20, 0.9) 8px,
+        rgba(12, 15, 20, 0.9) 16px
+      );
+    }
+
+    /* Glass Panels & Buttons (no heavy backdrop-filter blur during play!) */
+    .glass {
+      background: rgba(12, 16, 26, 0.86);
+      border: 1px solid rgba(245, 184, 65, 0.28);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+    }
+    .btn-amber {
+      background: linear-gradient(135deg, #f9ca62 0%, #d99b1e 100%);
+      color: #090c10; font-weight: 900;
+      border: 1px solid rgba(255,255,255,0.35);
+      box-shadow: 0 4px 18px rgba(245, 184, 65, 0.3);
+      transition: transform 0.1s ease, filter 0.12s ease;
+    }
+    .btn-amber:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    .btn-amber:active { transform: translateY(1px); }
+    .btn-ghost {
+      background: rgba(255,255,255,0.07); color: var(--text);
+      border: 1px solid rgba(255,255,255,0.16);
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .btn-ghost:hover { background: rgba(245,184,65,0.16); border-color: rgba(245,184,65,0.6); }
+    .btn-crimson {
+      background: linear-gradient(135deg, #ff5f6d 0%, #d42638 100%);
+      color: #fff; font-weight: 800;
+      border: 1px solid rgba(255,255,255,0.26);
+      box-shadow: 0 4px 16px rgba(255,70,85,0.35);
+      transition: filter 0.12s ease, transform 0.1s ease;
+    }
+    .btn-crimson:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
+    .keycap {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 1.4rem; height: 1.35rem; padding: 0 0.32rem;
+      border-radius: 0.3rem;
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.28);
+      box-shadow: inset 0 -2px 0 rgba(0,0,0,0.45);
+      font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; font-weight: 700; color: var(--amber);
+    }
+
+    /* Crosshair & Hitmarker */
+    #crosshair {
+      position: fixed; left: 50%; top: 50%; width: 32px; height: 32px;
+      transform: translate(-50%, -50%); pointer-events: none; z-index: 15;
+    }
+    .ch-bar { position: absolute; background: rgba(255,255,255,0.92); box-shadow: 0 0 4px rgba(0,0,0,0.9); }
+    #ch-t { width: 2px; height: 7px; left: 15px; top: 3px; }
+    #ch-b { width: 2px; height: 7px; left: 15px; bottom: 3px; }
+    #ch-l { height: 2px; width: 7px; top: 15px; left: 3px; }
+    #ch-r { height: 2px; width: 7px; top: 15px; right: 3px; }
+    #ch-dot { position: absolute; left: 14px; top: 14px; width: 4px; height: 4px; border-radius: 50%; background: var(--amber); }
+
+    #hitmarker {
+      position: fixed; left: 50%; top: 50%; width: 26px; height: 26px;
+      transform: translate(-50%, -50%) rotate(45deg); pointer-events: none; z-index: 16; opacity: 0;
+      transition: opacity 0.12s ease;
+    }
+    #hitmarker::before, #hitmarker::after {
+      content: ''; position: absolute; background: var(--crimson); box-shadow: 0 0 8px var(--crimson);
+    }
+    #hitmarker::before { left: 12px; top: 0; width: 2px; height: 26px; }
+    #hitmarker::after { top: 12px; left: 0; height: 2px; width: 26px; }
+    #hitmarker.show { opacity: 1; }
+
+    /* Danger Pulse */
+    #danger-pulse {
+      position: fixed; inset: 0; pointer-events: none; z-index: 5; opacity: 0;
+      background: radial-gradient(ellipse at center, transparent 40%, rgba(255, 70, 85, 0.58) 100%);
+      transition: opacity 0.2s ease;
+    }
+    #danger-pulse.active { opacity: 1; animation: dPulse 0.8s infinite alternate ease-in-out; }
+    @keyframes dPulse { from { opacity: 0.25; } to { opacity: 0.9; } }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(255,255,255,0.03); }
+    ::-webkit-scrollbar-thumb { background: rgba(245,184,65,0.45); border-radius: 99px; }
+
+    /* Slot spin card */
+    .slot-card {
+      background: linear-gradient(160deg, rgba(20,26,36,0.96), rgba(10,13,18,0.98));
+      border: 2px solid var(--amber);
+      box-shadow: 0 0 40px rgba(245,184,65,0.32), inset 0 0 24px rgba(245,184,65,0.08);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas" tabindex="0"></canvas>
+  <div id="fx-grain"></div>
+  <div id="fx-vignette"></div>
+  <div id="danger-pulse"></div>
+
+  <!-- Top-Right Persistent P2P Pill & Camera Pill -->
+  <div class="fixed top-3 right-3 z-30 flex items-center gap-2">
+    <button id="pill-camera" class="glass rounded-full px-3 py-1.5 text-[11px] font-bold hover:border-[#f5b841] flex items-center gap-1.5 hidden">
+      <span>📷</span><span id="pill-camera-text">3人称（追従）</span>
+      <span class="keycap">Z</span>
+    </button>
+    <button id="pill-diag" class="glass rounded-full px-3 py-1.5 text-xs flex items-center gap-2 hover:border-[#f5b841]">
+      <span id="p2p-dot" class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+      <span id="p2p-transport" class="font-mono-tech font-bold text-[#f5b841]">HOST</span>
+      <span class="text-white/25">|</span>
+      <span id="p2p-peers" class="font-mono-tech">1P</span>
+      <span class="text-white/25">|</span>
+      <span id="p2p-rtt" class="font-mono-tech text-emerald-300">0ms</span>
+      <span class="hidden sm:inline text-[10px] font-mono-tech bg-white/10 px-1.5 py-0.5 rounded-full">📡 診断</span>
+    </button>
+  </div>
+
+  <!-- Toasts -->
+  <div id="toast-container" class="fixed top-14 right-3 z-50 flex flex-col gap-2 pointer-events-none max-w-xs"></div>
+
+  <!-- Crosshair & Hitmarker -->
+  <div id="crosshair" class="hidden">
+    <div id="ch-t" class="ch-bar"></div>
+    <div id="ch-b" class="ch-bar"></div>
+    <div id="ch-l" class="ch-bar"></div>
+    <div id="ch-r" class="ch-bar"></div>
+    <div id="ch-dot"></div>
+  </div>
+  <div id="hitmarker"></div>
+
+  <!-- ==================== TITLE SCREEN ==================== -->
+  <div id="screen-title" class="fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-8 pointer-events-none">
+    <div class="pointer-events-auto max-w-xl">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full glass text-[11px] font-mono-tech text-[#f5b841] mb-3">
+        <span class="w-2 h-2 rounded-full bg-[#ff4655] animate-pulse"></span>
+        UPDATE 1.6.0 // TERROR HOTEL &amp; MY GOOD SIDE // P2P v3
+      </div>
+      <h1 class="text-5xl sm:text-7xl font-black tracking-tighter leading-none drop-shadow-[0_8px_28px_rgba(0,0,0,0.88)]">
+        OUT<span class="text-[#f5b841]">LIER</span>
+      </h1>
+      <p class="mt-2 text-sm sm:text-base text-white/85 font-medium drop-shadow">
+        本家再現 P2P エディション — 13種の公式症状 × 9マップ × 5モード
+      </p>
+      <div class="h-1.5 w-48 hazard-stripe rounded-full mt-3 opacity-85"></div>
+    </div>
+
+    <div class="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4 pointer-events-auto">
+      <div class="flex flex-col gap-2.5 w-full sm:w-80">
+        <button id="btn-quickplay" class="btn-amber w-full py-3.5 px-5 rounded-xl text-base flex items-center justify-between">
+          <span>ロビーへ入る (PLAY)</span>
+          <span class="font-mono-tech text-xs opacity-75">ENTER →</span>
+        </button>
+        <button id="btn-open-lab-title" class="btn-crimson w-full py-2.5 px-4 rounded-xl text-sm flex items-center justify-between">
+          <span>🧪 動作ラボ (13症状 &amp; 33物体)</span>
+          <span class="font-mono-tech text-[10px]">LAB</span>
+        </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-host-room" class="btn-ghost py-2.5 px-3 rounded-xl text-xs font-bold">＋ P2Pルーム作成</button>
+          <button id="btn-join-room" class="btn-ghost py-2.5 px-3 rounded-xl text-xs font-bold">↗ P2Pルーム参加</button>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <button id="btn-open-shop" class="btn-ghost py-2 px-2 rounded-xl text-xs font-bold">🛍 ショップ</button>
+          <button id="btn-open-enc" class="btn-ghost py-2 px-2 rounded-xl text-xs font-bold">📖 図鑑</button>
+          <button id="btn-open-settings" class="btn-ghost py-2 px-2 rounded-xl text-xs font-bold">⚙ 設定</button>
+        </div>
+      </div>
+
+      <!-- Rank & Points Card -->
+      <button id="btn-open-ranks" class="glass rounded-2xl px-4 py-3 text-left max-w-sm hover:border-[#f5b841] transition">
+        <div class="flex items-center justify-between gap-5 mb-1">
+          <span class="text-[11px] font-mono-tech text-[#f5b841] font-bold" id="title-rank-label">RANK 1/15</span>
+          <span id="title-pts" class="font-mono-tech font-bold text-base text-[#f5b841]">4,500 PTS</span>
+        </div>
+        <div class="text-sm font-black" id="title-rank-name">一般人</div>
+        <div class="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mt-2">
+          <div id="title-rank-bar" class="h-full bg-[#f5b841]" style="width: 15%"></div>
+        </div>
+        <div class="text-[10px] text-white/60 mt-1.5">クリックで全15ランク一覧を表示</div>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== LOBBY HUD ==================== -->
+  <div id="screen-lobby" class="hidden fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4">
+    <div class="flex flex-wrap items-start justify-between gap-3 pointer-events-auto">
+      <div class="glass rounded-2xl p-3.5 w-full sm:w-96 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-mono-tech text-[#f5b841] font-bold">LOBBY // マッチ設定</span>
+          <button id="btn-copy-room" class="text-[11px] font-mono-tech bg-[#f5b841]/20 hover:bg-[#f5b841]/35 text-[#f5b841] px-2 py-0.5 rounded-lg border border-[#f5b841]/40">
+            CODE: <span id="lobby-room-code">------</span>
+          </button>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <label class="flex flex-col gap-1">
+            <span class="text-white/60 text-[10px]">ゲームモード</span>
+            <select id="lobby-mode" class="bg-[#0a0d12] border border-white/20 rounded-lg px-2 py-1.5 text-xs outline-none focus:border-[#f5b841]">
+              <option value="normal">スタンダード (Normal)</option>
+              <option value="infection">感染 (Infection)</option>
+              <option value="battleroyale">バトルロイヤル (BR)</option>
+              <option value="overtheedge">崖っぷち (Over the Edge)</option>
+              <option value="rlgl">だるまさんがころんだ (RLGL)</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-white/60 text-[10px]">マップ</span>
+            <select id="lobby-map" class="bg-[#0a0d12] border border-white/20 rounded-lg px-2 py-1.5 text-xs outline-none focus:border-[#f5b841]">
+              <option value="backrooms">Level 0: バックルーム</option>
+              <option value="hotel">Level 5: テラーホテル (1.6.0)</option>
+              <option value="mall">Level 5: ショッピングモール</option>
+              <option value="park">Level 6: 公園</option>
+              <option value="airport">Level 36: 深夜の空港 (1.4.0)</option>
+              <option value="school">Level 52: 学校</option>
+              <option value="meadow">Level 94: 草原 (1.1.0)</option>
+              <option value="playroom">Level 283: プレイルーム</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-white/60 text-[10px]">全員同じ症状</span>
+            <select id="lobby-same-sym" class="bg-[#0a0d12] border border-white/20 rounded-lg px-2 py-1.5 text-xs outline-none focus:border-[#f5b841]">
+              <option value="off">OFF (各自ランダム)</option>
+              <option value="random">ON (ランダム1種統一)</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-white/60 text-[10px]">役割希望</span>
+            <select id="lobby-role-pref" class="bg-[#0a0d12] border border-white/20 rounded-lg px-2 py-1.5 text-xs outline-none focus:border-[#f5b841]">
+              <option value="auto">おまかせ (台座優先)</option>
+              <option value="crew">保菌者 (Crew)</option>
+              <option value="overseer">監視員 (Overseer)</option>
+            </select>
+          </label>
+        </div>
+        <label class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="text-white/60">監視員の弾数</span>
+          <select id="lobby-ammo-mode" class="bg-[#0a0d12] border border-white/20 rounded-lg px-2 py-1 text-xs outline-none focus:border-[#f5b841]">
+            <option value="standard" selected>標準 (6発 / 確保+1 / 自動補充)</option>
+            <option value="generous">ゆったり (10発 / 高速補充)</option>
+            <option value="hard">ハード (3発 / 低速補充)</option>
+            <option value="infinite">無制限 (練習用)</option>
+          </select>
+        </label>
+        <div class="flex flex-wrap items-center gap-3 text-[11px] pt-1 border-t border-white/10">
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input id="opt-surge" type="checkbox" checked class="accent-[#f5b841]" />
+            <span>残り30秒 発作急増 (SURGE)</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input id="opt-sweep" type="checkbox" class="accent-[#f5b841]" />
+            <span>一斉掃討 (SWEEP)</span>
+          </label>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-white/75">
+          <span>接続: <b id="lobby-player-count" class="text-[#f5b841] font-mono-tech">1</b>P ・ NPC: <b id="lobby-npc-count" class="text-emerald-300 font-mono-tech">48</b></span>
+          <div class="flex gap-2">
+            <button id="btn-lobby-p2p" class="text-[#f5b841] underline">P2P接続</button>
+            <button id="btn-lobby-diag" class="text-emerald-300 underline">📡 診断</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2 items-center">
+        <button id="btn-lobby-back" class="btn-ghost px-3 py-2 rounded-xl text-xs font-bold">← タイトル</button>
+        <button id="btn-lobby-lab" class="btn-crimson px-3.5 py-2 rounded-xl text-xs font-bold">🧪 動作ラボ</button>
+        <button id="btn-lobby-shop" class="btn-ghost px-3 py-2 rounded-xl text-xs font-bold">🛍 ショップ</button>
+        <button id="btn-lobby-start" class="btn-amber px-5 py-2.5 rounded-xl text-sm font-black">マッチ開始 ▶</button>
+      </div>
+    </div>
+
+    <!-- Bottom Lobby Interact Prompt & Controls -->
+    <div class="flex items-end justify-between gap-3">
+      <div class="glass rounded-xl px-3.5 py-2 text-xs text-white/85 pointer-events-auto">
+        <span class="keycap">WASD</span> 移動 ・ <span class="keycap">ドラッグ/マウス</span> 体の向き回転 ・ <span class="keycap">Z</span> 視点切替 ・ <span class="keycap">Alt</span> 自由回転 ・ <span class="keycap">E</span> 調べる ・ <span class="keycap">J</span> 図鑑
+      </div>
+      <div id="lobby-interact-pill" class="hidden glass rounded-xl px-4 py-2 text-xs font-bold text-[#f5b841] border border-[#f5b841]/60 animate-pulse">
+        <span class="keycap mr-1.5">E</span> <span id="lobby-interact-text">自販機で冷却する</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MOTION & PROP LAB ==================== -->
+  <div id="screen-lab" class="hidden fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4">
+    <div class="flex items-start justify-between gap-3 pointer-events-auto">
+      <div class="glass rounded-2xl p-3.5 max-w-xs space-y-2">
+        <div class="text-[10px] font-mono-tech text-[#f5b841] font-bold">MOTION &amp; PROP LAB // 検証室</div>
+        <div class="text-sm font-black">動作ラボ (13症状 &amp; 33物体)</div>
+        <p class="text-[11px] text-white/75 leading-snug">
+          ドラッグで<b>キャラクターの向き</b>が滑らかに回転します（足元の矢印で向き確認）。<span class="keycap">Alt</span>押下で自由回転！
+        </p>
+        <div class="flex items-center gap-2 text-[11px] bg-black/40 rounded-lg px-2.5 py-1.5 border border-white/10">
+          <span>体の向き:</span>
+          <span id="lab-yaw-readout" class="font-mono-tech text-[#f5b841] font-bold">0°</span>
+          <span class="ml-auto text-white/50">比較NPC→</span>
+        </div>
+        <div class="flex gap-2">
+          <button id="btn-lab-exit" class="btn-ghost flex-1 py-1.5 rounded-lg text-xs font-bold">← 戻る</button>
+          <button id="btn-lab-burst" class="btn-crimson flex-1 py-1.5 rounded-lg text-xs font-bold">💥 発作(100%)</button>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl p-3 w-72 sm:w-80 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-[#f5b841]">📦 ランダム物体 (33種)</span>
+          <button id="btn-lab-rand-obj" class="btn-amber px-2.5 py-1 rounded-lg text-[11px]">🎲 ランダム</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-lab-obj-prev" class="btn-ghost w-8 h-8 rounded-lg font-bold">◀</button>
+          <div id="lab-obj-name" class="flex-1 text-center text-xs font-bold bg-black/40 py-1.5 rounded-lg border border-white/10 truncate">三角コーン (1/33)</div>
+          <button id="btn-lab-obj-next" class="btn-ghost w-8 h-8 rounded-lg font-bold">▶</button>
+        </div>
+        <div class="pt-1 border-t border-white/10 space-y-1.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span>📏 スケール異常</span>
+            <span id="lab-scale-val" class="font-mono-tech text-[#f5b841]">1.00×</span>
+          </div>
+          <input id="lab-scale-slider" type="range" min="0.33" max="2.3" step="0.05" value="1.0" class="w-full accent-[#f5b841]" />
+          <div class="grid grid-cols-4 gap-1 text-[10px]">
+            <button data-sz="tiny" class="lab-sz btn-ghost py-1 rounded">アリ</button>
+            <button data-sz="giant" class="lab-sz btn-ghost py-1 rounded">巨大</button>
+            <button data-sz="tall" class="lab-sz btn-ghost py-1 rounded">ノッポ</button>
+            <button data-sz="wide" class="lab-sz btn-ghost py-1 rounded">ワイド</button>
+            <button data-sz="bobble" class="lab-sz btn-ghost py-1 rounded">大頭</button>
+            <button data-sz="micro" class="lab-sz btn-ghost py-1 rounded">小頭</button>
+            <button data-sz="pulse" class="lab-sz btn-ghost py-1 rounded">伸縮</button>
+            <button data-sz="normal" class="lab-sz btn-amber py-1 rounded font-bold">標準</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass rounded-2xl p-2 pointer-events-auto self-center max-w-full overflow-x-auto">
+      <div id="lab-sym-buttons" class="flex items-center gap-1.5"></div>
+    </div>
+  </div>
+
+  <!-- ==================== PREP SLOT-MACHINE OVERLAY ==================== -->
+  <div id="screen-prep" class="hidden fixed inset-0 z-25 flex items-center justify-center bg-black/60 pointer-events-none">
+    <div class="slot-card rounded-3xl p-6 sm:p-8 text-center max-w-sm w-full mx-4">
+      <div class="text-xs font-mono-tech text-[#f5b841] tracking-widest mb-1">PREPARATION // 症状割り当て</div>
+      <div id="prep-icon" class="text-6xl my-3">💃</div>
+      <div id="prep-name" class="text-3xl font-black text-white">ダンス</div>
+      <div id="prep-role" class="text-sm font-bold text-emerald-300 mt-1">保菌者 (CREW)</div>
+      <div id="prep-desc" class="text-xs text-white/75 mt-3 leading-relaxed"></div>
+      <div class="mt-4 text-xs font-mono-tech text-[#f5b841]">ラウンド開始まで <span id="prep-timer">3.0</span>s</div>
+    </div>
+  </div>
+
+  <!-- ==================== IN-MATCH HUD ==================== -->
+  <div id="screen-hud" class="hidden fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4">
+    <!-- Top Timer & Mode Banners -->
+    <div class="flex flex-col items-center gap-2">
+      <div class="glass rounded-2xl px-5 py-2 flex items-center gap-5">
+        <div class="flex flex-col items-center">
+          <span class="text-[10px] font-mono-tech text-white/60 uppercase" id="hud-mode-label">NORMAL</span>
+          <span id="hud-timer" class="text-2xl sm:text-3xl font-mono-tech font-bold text-[#f5b841] leading-none">02:30</span>
+        </div>
+        <div class="h-8 w-px bg-white/15"></div>
+        <div class="flex flex-col items-center">
+          <span class="text-[10px] text-white/60">生存保菌者</span>
+          <span id="hud-survivors" class="text-xl font-mono-tech font-bold text-emerald-400 leading-none">6</span>
+        </div>
+        <div class="h-8 w-px bg-white/15"></div>
+        <div class="flex flex-col items-center">
+          <span class="text-[10px] text-white/60">役割</span>
+          <span id="hud-role-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">保菌者</span>
+        </div>
+      </div>
+
+      <!-- RLGL Banner with -2s / +2s badges -->
+      <div id="hud-rlgl" class="hidden glass rounded-2xl px-5 py-2 flex items-center gap-4">
+        <div id="rlgl-eye" class="w-8 h-8 rounded-full bg-emerald-500 shadow-[0_0_16px_#10b981] flex items-center justify-center text-lg">👁</div>
+        <div>
+          <div id="rlgl-text" class="text-sm font-black text-emerald-300">だるまさんが… (進め！)</div>
+          <div class="flex items-center gap-2 mt-0.5">
+            <span class="text-[10px] font-mono-tech bg-red-500/25 text-red-300 px-1.5 py-0.5 rounded">-2s 空振り/誤射</span>
+            <span class="text-[10px] font-mono-tech bg-emerald-500/25 text-emerald-300 px-1.5 py-0.5 rounded">+2s 確保</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Roll Call / Surge Banner -->
+      <div id="hud-event-banner" class="hidden px-4 py-1 rounded-full bg-[#ff4655] text-white text-xs font-black tracking-wider shadow-lg animate-pulse">
+        🚨 SYMPTOM SURGE — 発作速度2倍！
+      </div>
+    </div>
+
+    <!-- Bottom HUD: Controls | Gauge | Weapon -->
+    <div class="flex items-end justify-between gap-4">
+      <div class="hidden sm:flex glass rounded-xl px-3 py-2 text-[11px] text-white/80 flex-col gap-1">
+        <div><span class="keycap">WASD</span> 移動 <span class="keycap">Shift</span> 走る <span class="keycap">C</span> 我慢 <span class="keycap">F</span> 敬礼</div>
+        <div><span class="keycap">Z</span> 視点 <span class="keycap">Alt</span> 自由回転 <span class="keycap">L</span> ライト <span class="keycap">T</span> チャット</div>
+      </div>
+
+      <!-- Authentic Bottom-Center OUTLIER Gauge -->
+      <div id="hud-crew-panel" class="glass rounded-2xl p-3.5 w-full max-w-md mx-auto">
+        <div class="flex items-center justify-between mb-1.5">
+          <div class="flex items-center gap-2">
+            <span id="hud-sym-icon" class="text-xl">💃</span>
+            <span id="hud-sym-name" class="text-sm font-black tracking-wide">ダンス</span>
+            <span id="hud-sym-pct" class="text-sm font-mono-tech font-bold text-[#f5b841]">0%</span>
+          </div>
+          <span id="hud-stability-badge" class="text-[11px] font-mono-tech font-black px-2 py-0.5 rounded bg-emerald-500/25 text-emerald-300 border border-emerald-400/50">STABLE</span>
+        </div>
+        <div class="w-full h-3 bg-black/55 rounded-full overflow-hidden border border-white/15">
+          <div id="hud-sym-bar" class="h-full rounded-full transition-all duration-75 bg-gradient-to-r from-emerald-400 via-[#f5b841] to-[#ff4655]" style="width:0%"></div>
+        </div>
+        <div class="w-full h-1 bg-black/45 rounded-full overflow-hidden mt-1.5">
+          <div id="hud-stamina-bar" class="h-full bg-sky-400 transition-all duration-75" style="width:100%"></div>
+        </div>
+        <div class="flex items-center justify-between mt-1.5 text-[10px] text-white/70">
+          <span id="hud-sym-hint">[Q] 症状を少し発散 / [C] 我慢する</span>
+          <span id="hud-prop-hint" class="hidden text-[#f5b841]">ホイール: 物体回転</span>
+        </div>
+      </div>
+
+      <!-- Overseer Weapon / BR Kick Panel -->
+      <div id="hud-overseer-panel" class="hidden glass rounded-2xl p-3.5 min-w-[215px] text-right">
+        <div class="text-[10px] font-mono-tech text-white/60 uppercase" id="hud-weapon-label">PISTOL AMMO</div>
+        <div id="hud-ammo-pips" class="flex flex-wrap items-center justify-end gap-1 my-1.5"></div>
+        <div id="hud-ammo-text" class="text-xs font-mono-tech text-[#f5b841]">6 / 6</div>
+        <div id="hud-ammo-recharge-wrap" class="hidden mt-1.5">
+          <div class="w-full h-1.5 bg-black/55 rounded-full overflow-hidden border border-white/15">
+            <div id="hud-ammo-recharge-bar" class="h-full bg-emerald-400 transition-all duration-75" style="width:0%"></div>
+          </div>
+          <div id="hud-ammo-recharge-text" class="text-[10px] font-mono-tech text-emerald-300 mt-0.5">再装填中 7.0s</div>
+        </div>
+        <div class="mt-1 text-[10px] text-white/65">保菌者確保で+1発返還 ・ 時間経過で自動補充</div>
+        <div class="mt-1 text-[11px]"><span class="keycap">LMB</span> 射撃/キック ・ <span class="keycap">R</span> 点呼(Roll Call)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== CHAT BOX ==================== -->
+  <div id="chat-box" class="hidden fixed bottom-24 left-4 z-30 w-72 sm:w-80 flex flex-col gap-1.5 pointer-events-none">
+    <div id="chat-log" class="flex flex-col gap-1 max-h-36 overflow-y-auto text-[11px] px-1"></div>
+    <input id="chat-input" type="text" placeholder="メッセージ入力 (Enter送信 / Esc取消)"
+      class="hidden pointer-events-auto glass rounded-xl px-3 py-1.5 text-xs outline-none focus:border-[#f5b841] text-white" />
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+  <!-- P2P Connect Modal -->
+  <div id="modal-p2p" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <div class="glass rounded-3xl p-5 sm:p-6 max-w-xl w-full max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <div class="text-xs font-mono-tech text-[#f5b841]">AUTHORITATIVE P2P NETWORK v3</div>
+          <h2 class="text-xl font-black">P2Pマルチプレイ接続</h2>
+        </div>
+        <button data-close="modal-p2p" class="btn-ghost w-8 h-8 rounded-full text-sm font-bold">✕</button>
+      </div>
+      <div class="flex gap-1.5 mb-4 bg-black/40 p-1 rounded-xl">
+        <button data-p2p-tab="code" class="p2p-tab flex-1 py-1.5 text-xs font-bold rounded-lg bg-[#f5b841] text-black">ルームコード (別タブ即接続)</button>
+        <button data-p2p-tab="sdp" class="p2p-tab flex-1 py-1.5 text-xs font-bold rounded-lg text-white/70">手動SDP (別PC WebRTC)</button>
+      </div>
+      <div id="p2p-tab-code" class="space-y-3 text-xs">
+        <p class="text-white/75 leading-relaxed">
+          同じブラウザで別タブを開き、同じルームコードを入力すると <b>BroadcastChannel</b> で即座にP2P同期します。ホストが <b>round_init</b> で症状を確定配布するため、酔っぱらいに化けるバグは完全に解消されています。
+        </p>
+        <div class="flex gap-2">
+          <input id="input-join-code" type="text" maxlength="8" placeholder="例: AB12CD" class="flex-1 bg-black/50 border border-white/25 rounded-xl px-3 py-2.5 font-mono-tech text-sm uppercase outline-none focus:border-[#f5b841]" />
+          <button id="btn-do-join-code" class="btn-amber px-5 py-2.5 rounded-xl text-sm">参加</button>
+        </div>
+        <button id="btn-create-new-room" class="btn-ghost w-full py-2.5 rounded-xl font-bold">新規ルーム作成 (ホスト)</button>
+      </div>
+      <div id="p2p-tab-sdp" class="hidden space-y-3 text-xs">
+        <p class="text-white/75">サーバー不要！Offer / Answerコードをコピペ交換して直接WebRTC DataChannel接続できます。</p>
+        <div class="flex gap-2">
+          <button id="btn-sdp-offer" class="btn-amber flex-1 py-2 rounded-xl text-xs">① ホスト: Offer生成</button>
+          <button id="btn-sdp-accept-offer" class="btn-ghost flex-1 py-2 rounded-xl text-xs">② ゲスト: Answer生成</button>
+        </div>
+        <textarea id="sdp-box" rows="4" placeholder="Offer / Answer Base64 コード" class="w-full bg-black/60 border border-white/20 rounded-xl p-2.5 font-mono-tech text-[10px] outline-none focus:border-[#f5b841]"></textarea>
+        <button id="btn-sdp-apply-answer" class="btn-ghost w-full py-2 rounded-xl font-bold">③ ホスト: Answer適用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live P2P Diagnostics Panel -->
+  <div id="modal-diag" class="hidden fixed inset-0 z-45 flex items-center justify-center bg-black/75 p-4">
+    <div class="glass rounded-3xl p-5 sm:p-6 max-w-2xl w-full max-h-[88vh] overflow-y-auto space-y-3 text-xs">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-xs font-mono-tech text-emerald-300">LIVE P2P DIAGNOSTICS</div>
+          <h2 class="text-xl font-black">📡 P2P診断パネル</h2>
+        </div>
+        <button data-close="modal-diag" class="btn-ghost w-8 h-8 rounded-full text-sm font-bold">✕</button>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-tech text-[11px]">
+        <div class="bg-black/40 rounded-xl p-2.5 border border-white/10"><div class="text-white/50 text-[10px]">ROLE</div><div id="diag-role" class="text-[#f5b841] font-bold">HOST</div></div>
+        <div class="bg-black/40 rounded-xl p-2.5 border border-white/10"><div class="text-white/50 text-[10px]">PEER ID</div><div id="diag-peerid" class="text-white font-bold">----</div></div>
+        <div class="bg-black/40 rounded-xl p-2.5 border border-white/10"><div class="text-white/50 text-[10px]">EPOCH</div><div id="diag-epoch" class="text-emerald-300 font-bold">0</div></div>
+        <div class="bg-black/40 rounded-xl p-2.5 border border-white/10"><div class="text-white/50 text-[10px]">不正ID/フォールバック</div><div id="diag-invalid" class="text-emerald-400 font-bold">0</div></div>
+      </div>
+      <!-- Performance & Collision Diagnostics -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-tech text-[11px]">
+        <div class="bg-black/40 rounded-xl p-2.5 border border-white/10"><div class="text-white/50 text-[10px]">FPS</div><div id="diag-fps" class="text-emerald-400 font-bold">60</div></div>
+        <div class="bg-black/40 rounded-xl p-2.5 border border-white/10"><div class="text-white/50 text-[10px]">DRAW CALLS</div><div id="diag-calls" class="text-[#f5b841] font-bold">0</div></div>
+        <div class="bg-black/40 rounded-xl p-2.5 border border-white/10"><div class="text-white/50 text-[10px]">TRIANGLES</div><div id="diag-tris" class="text-sky-300 font-bold">0</div></div>
+        <div class="bg-black/40 rounded-xl p-2.5 border border-white/10"><div class="text-white/50 text-[10px]">COLLIDERS</div><div id="diag-colliders" class="text-white font-bold">0</div></div>
+      </div>
+      <div class="overflow-x-auto bg-black/35 rounded-xl border border-white/10">
+        <table class="w-full text-left text-[11px]">
+          <thead class="bg-white/5 text-white/60 font-mono-tech">
+            <tr><th class="p-2">名前</th><th class="p-2">役割</th><th class="p-2">割当symptomId</th><th class="p-2">受信symptomId</th><th class="p-2">同期</th></tr>
+          </thead>
+          <tbody id="diag-tbody" class="divide-y divide-white/10 font-mono-tech"></tbody>
+        </table>
+      </div>
+      <div class="flex justify-between items-center gap-2">
+        <button id="btn-diag-hitboxes" class="btn-ghost px-4 py-2 rounded-xl text-xs font-bold">当たり判定表示: OFF</button>
+        <button id="btn-diag-resync" class="btn-amber px-4 py-2 rounded-xl text-xs">状態再同期</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shop Modal -->
+  <div id="modal-shop" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <div class="glass rounded-3xl p-5 sm:p-6 max-w-3xl w-full max-h-[88vh] flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-black">🛍 ショップ (100%無料PTS) <span id="shop-pts" class="text-[#f5b841] font-mono-tech ml-2">4,500 PTS</span></h2>
+        <button data-close="modal-shop" class="btn-ghost w-8 h-8 rounded-full text-sm font-bold">✕</button>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button data-shop-cat="hats" class="shop-cat px-3 py-1.5 rounded-lg text-xs font-bold bg-[#f5b841] text-black">帽子 (監視員専用)</button>
+        <button data-shop-cat="skins" class="shop-cat px-3 py-1.5 rounded-lg text-xs font-bold btn-ghost">銃スキン</button>
+        <button data-shop-cat="dances" class="shop-cat px-3 py-1.5 rounded-lg text-xs font-bold btn-ghost">ダンス</button>
+        <button data-shop-cat="crates" class="shop-cat px-3 py-1.5 rounded-lg text-xs font-bold btn-ghost">📦 クレート (3,000)</button>
+      </div>
+      <div id="shop-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 overflow-y-auto pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Encyclopedia Modal -->
+  <div id="modal-enc" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <div class="glass rounded-3xl p-5 sm:p-6 max-w-4xl w-full max-h-[88vh] flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-black">📖 症状図鑑 (公式13種 + 33物体)</h2>
+        <button data-close="modal-enc" class="btn-ghost w-8 h-8 rounded-full text-sm font-bold">✕</button>
+      </div>
+      <div id="enc-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 overflow-y-auto pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Ranks Modal -->
+  <div id="modal-ranks" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <div class="glass rounded-3xl p-5 sm:p-6 max-w-2xl w-full max-h-[88vh] flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-black">🏆 全15ランク・ロード</h2>
+        <button data-close="modal-ranks" class="btn-ghost w-8 h-8 rounded-full text-sm font-bold">✕</button>
+      </div>
+      <div id="ranks-list" class="space-y-1.5 overflow-y-auto pr-1 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <div class="glass rounded-3xl p-5 sm:p-6 max-w-md w-full space-y-3 text-xs">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-black">⚙ システム設定</h2>
+        <button data-close="modal-settings" class="btn-ghost w-8 h-8 rounded-full text-sm font-bold">✕</button>
+      </div>
+      <label class="block">
+        <div class="flex justify-between mb-1"><span>グラフィック品質</span><span id="val-gfx" class="font-mono-tech text-[#f5b841]">バランス</span></div>
+        <select id="set-gfx" class="w-full bg-black/60 border border-white/20 rounded-lg px-2 py-1.5">
+          <option value="ultra">ウルトラ (PCF Soft 1024 / 64 NPC)</option>
+          <option value="balanced" selected>バランス (1024 / 48 NPC)</option>
+          <option value="low">軽量 (影OFF / 24 NPC)</option>
+        </select>
+      </label>
+      <label class="block">
+        <div class="flex justify-between mb-1"><span>BGM / 環境音</span><span id="val-vol-bgm" class="font-mono-tech text-[#f5b841]">45%</span></div>
+        <input id="set-vol-bgm" type="range" min="0" max="100" value="45" class="w-full accent-[#f5b841]" />
+      </label>
+      <label class="block">
+        <div class="flex justify-between mb-1"><span>効果音 (SFX)</span><span id="val-vol-sfx" class="font-mono-tech text-[#f5b841]">80%</span></div>
+        <input id="set-vol-sfx" type="range" min="0" max="100" value="80" class="w-full accent-[#f5b841]" />
+      </label>
+      <label class="block">
+        <div class="flex justify-between mb-1"><span>症状SFX音量</span><span id="val-vol-sym" class="font-mono-tech text-[#f5b841]">75%</span></div>
+        <input id="set-vol-sym" type="range" min="0" max="100" value="75" class="w-full accent-[#f5b841]" />
+      </label>
+      <label class="block">
+        <div class="flex justify-between mb-1"><span>マウス感度</span><span id="val-sens" class="font-mono-tech text-[#f5b841]">1.0</span></div>
+        <input id="set-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" class="w-full accent-[#f5b841]" />
+      </label>
+      <div class="flex items-center justify-between">
+        <span>CRT / ビネット</span>
+        <input id="set-crt" type="checkbox" checked class="w-4 h-4 accent-[#f5b841]" />
+      </div>
+      <div class="flex items-center justify-between">
+        <span>配信者モード (コード非表示)</span>
+        <input id="set-streamer" type="checkbox" class="w-4 h-4 accent-[#f5b841]" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div id="modal-pause" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4">
+    <div class="glass rounded-3xl p-6 w-80 text-center space-y-2.5">
+      <h2 class="text-2xl font-black text-[#f5b841]">一時停止</h2>
+      <button id="btn-resume" class="btn-amber w-full py-2.5 rounded-xl text-sm">ゲームに戻る</button>
+      <button id="btn-pause-lab" class="btn-crimson w-full py-2.5 rounded-xl text-sm">🧪 動作ラボ</button>
+      <button id="btn-pause-diag" class="btn-ghost w-full py-2.5 rounded-xl text-sm font-bold">📡 P2P診断</button>
+      <button id="btn-pause-settings" class="btn-ghost w-full py-2.5 rounded-xl text-sm font-bold">⚙ 設定</button>
+      <button id="btn-pause-lobby" class="btn-ghost w-full py-2.5 rounded-xl text-sm font-bold">ロビーへ戻る</button>
+    </div>
+  </div>
+
+  <!-- Results Screen -->
+  <div id="screen-results" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-black/72 p-4">
+    <div class="glass rounded-3xl p-6 max-w-lg w-full text-center space-y-4">
+      <h2 id="res-title" class="text-4xl font-black text-emerald-400">時間切れ</h2>
+      <p id="res-subtitle" class="text-sm text-white/80"></p>
+      <div id="res-scoreboard" class="text-left bg-black/45 rounded-2xl p-3 border border-white/10 space-y-1.5 max-h-48 overflow-y-auto text-xs"></div>
+      <div id="res-pts" class="text-lg font-mono-tech font-bold text-[#f5b841]">+240 PTS</div>
+      <div class="flex gap-2">
+        <button id="btn-res-lobby" class="btn-ghost flex-1 py-3 rounded-xl text-sm font-bold">ロビーへ</button>
+        <button id="btn-res-again" class="btn-amber flex-1 py-3 rounded-xl text-sm">もう一戦！</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    // =========================================================================
+    // 1. CANONICAL SYMPTOM REGISTRY (SYMPTOMS[0] === 'dance', NEVER 'drunk'!)
+    // =========================================================================
+    const SYMPTOMS = [
+      { id: 'dance',          icon: '💃', name: 'ダンス',           en: 'Dance',           diff: 'EASY',    desc: '装備中のショップダンスを実行。Q長押しで小さく踊り、100%でディスコライト発作！' },
+      { id: 'moonwalk',       icon: '🕺', name: 'ムーンウォーク',   en: 'Moonwalk',        diff: 'CORE',    desc: 'つま先立ち＆かかとポップで後方(-forward)へ滑走。足元に摩擦の砂ぼこり。' },
+      { id: 'fart',           icon: '💨', name: 'おなら',           en: 'Fart',            diff: 'HARD',    desc: '高速しゃがみ震え→緑ガス噴射＆手で仰ぐ。だるまさんがころんだでは立ち上がるまで移動ロック！' },
+      { id: 'breakdance',     icon: '🤸', name: 'ブレイクダンス',   en: 'Breakdance',      diff: 'EXTREME', desc: 'トップロック→逆立ちウィンドミル→ベイビーフリーズの3段階フロア技（animPivot内で完結）。' },
+      { id: 'drunk',          icon: '🍺', name: '酔っぱらい',       en: 'Drunk',           diff: 'HARD',    desc: 'ボトル片手に千鳥足。発作100%で四つん這い移動（低い通路を通過可能／崖っぷちでは10秒で終了）。' },
+      { id: 'beatbox',        icon: '🎤', name: 'ビートボックス',   en: 'Beatbox',         diff: 'MEDIUM',  desc: '口元に手を添え、808ビート音に完全同期してヘドバン＆音波パーティクル。' },
+      { id: 'bigbutt',        icon: '🍑', name: 'デカケツ',         en: 'Big Butt',        diff: 'FUN',     desc: 'ゲージ上昇とともにヒップが異常膨張してボヨンボヨン揺れる（崖っぷちでも出現）。' },
+      { id: 'randomsize',     icon: '📏', name: 'ランダムサイズ',   en: 'Random Size',     diff: 'CHAOS',   desc: '50/50でアリサイズに極小化、または巨人に巨大化。滑らかに補間！' },
+      { id: 'sneeze',         icon: '🤧', name: 'くしゃみ',         en: 'Sneeze',          diff: '1.1.0',   desc: '50%以上で「はっ…はっ…」。100%で爆風くしゃみにより自分も周囲も吹き飛ぶ！' },
+      { id: 'randomobject',   icon: '📦', name: 'ランダム物体',     en: 'Random Object',   diff: '1.0.40',  desc: '33種（テラーホテル限定5種含む）の物体に変身！ホイールで回転、スタミナ消費なし、C我慢可。' },
+      { id: 'humanlightbulb', icon: '💡', name: '人間電球',         en: 'Human Lightbulb', diff: '1.3.0',   desc: '60%頃からスーツが発光。Q長押しで体を振って減光。100%で両手を上げ4秒間爆光！' },
+      { id: 'clapping',       icon: '👏', name: '拍手',             en: 'Clapping',        diff: '1.4.0',   desc: 'Q長押しで歩きながら拍手して発散。100%で床に崩れ落ちて5.5秒間大拍手！' },
+      { id: 'mygoodside',     icon: '🎈', name: '横ならOK',         en: 'My Good Side',    diff: '1.6.0',   desc: '正面(+Z)から見ると紙のように極薄！横を向けば普通に見える。Qで親指に息を吹いて回復、100%で横に巨大膨張！' },
+    ];
+    const SYMPTOM_BY_ID = Object.create(null);
+    SYMPTOMS.forEach(s => { SYMPTOM_BY_ID[s.id] = s; });
+
+    function isValidSymptomId(id) {
+      return typeof id === 'string' && Object.prototype.hasOwnProperty.call(SYMPTOM_BY_ID, id);
+    }
+
+    // 28+5 Official Random Objects (incl. 5 Terror Hotel exclusives)
+    const OBJECT_CATALOG = [
+      { id: 'cone', name: '三角コーン' }, { id: 'chair', name: 'パイプ椅子' },
+      { id: 'box', name: '段ボール箱' }, { id: 'tv', name: 'レトロCRTテレビ' },
+      { id: 'extinguisher', name: '消火器' }, { id: 'sign', name: '清掃中サイン' },
+      { id: 'bin', name: 'ゴミ箱' }, { id: 'barrel', name: 'ドラム缶' },
+      { id: 'duck', name: 'ラバーダック' }, { id: 'toilet', name: '洋式トイレ' },
+      { id: 'microwave', name: '電子レンジ' }, { id: 'suitcase', name: 'スーツケース' },
+      { id: 'plant', name: '観葉植物' }, { id: 'vending', name: '自動販売機' },
+      { id: 'ladder', name: '脚立' }, { id: 'boombox', name: 'ラジカセ' },
+      { id: 'lamp', name: 'フロアランプ' }, { id: 'books', name: '本のスタック' },
+      { id: 'coffee', name: 'コーヒーメーカー' }, { id: 'ball', name: 'バスケットボール' },
+      { id: 'cart', name: '買い物カート' }, { id: 'crate', name: '木製クレート' },
+      { id: 'guitar', name: 'ギター' }, { id: 'mannequin', name: 'マネキン' },
+      { id: 'sodacan', name: 'ソーダ缶' }, { id: 'hydrant', name: '消火栓' },
+      { id: 'monitor', name: 'PCモニター' }, { id: 'robot', name: 'トイロボット' },
+      // Terror Hotel Exclusives (Update 1.6.0)
+      { id: 'piano', name: '【Hotel】グランドピアノ', hotel: true },
+      { id: 'bust', name: '【Hotel】胸像', hotel: true },
+      { id: 'armchair', name: '【Hotel】アームチェア', hotel: true },
+      { id: 'typewriter', name: '【Hotel】タイプライター', hotel: true },
+      { id: 'tablelamp', name: '【Hotel】テーブルランプ', hotel: true },
+    ];
+
+    const MAPS = {
+      lobby:     { name: 'ロビー (Lobby)',             wall: '#b8a26a', floor: '#7d6c45', ceil: '#a9a28d', fog: '#4c422c', fogD: 0.015, amb: 0xe6d496, lightCol: 0xfff0b8, style: 'lobby',     half: 34, far: 110 },
+      backrooms: { name: 'Level 0: バックルーム',      wall: '#c9b15a', floor: '#846f38', ceil: '#bcb594', fog: '#6e6030', fogD: 0.020, amb: 0xe6d496, lightCol: 0xfff0b8, style: 'backrooms', half: 48, far: 105 },
+      hotel:     { name: 'Level 5: テラーホテル',      wall: '#4d1f21', floor: '#2b2421', ceil: '#2e1a14', fog: '#1f0e0e', fogD: 0.018, amb: 0xffc694, lightCol: 0xffb36b, style: 'hotel',     half: 48, far: 110 },
+      mall:      { name: 'Level 5: モール',            wall: '#d5dbe2', floor: '#c7ced6', ceil: '#eef2f6', fog: '#a9b6c7', fogD: 0.011, amb: 0xeef5ff, lightCol: 0xffffff, style: 'mall',      half: 52, far: 120 },
+      park:      { name: 'Level 6: 公園',              wall: '#203129', floor: '#2b4f32', ceil: '#7fb5e6', fog: '#9cc4e4', fogD: 0.009, amb: 0xdff2ff, lightCol: 0xfff1c4, style: 'park',      half: 54, far: 130 },
+      airport:   { name: 'Level 36: 深夜の空港',       wall: '#313a47', floor: '#222831', ceil: '#171d26', fog: '#111620', fogD: 0.013, amb: 0x7e99bf, lightCol: 0xcce4ff, style: 'airport',   half: 56, far: 130 },
+      school:    { name: 'Level 52: 学校',             wall: '#bfc5b7', floor: '#8c6e4e', ceil: '#cfccc0', fog: '#8c8676', fogD: 0.014, amb: 0xffe8c2, lightCol: 0xfff2d2, style: 'school',    half: 48, far: 115 },
+      meadow:    { name: 'Level 94: 草原',             wall: '#8c9094', floor: '#3d6e35', ceil: '#6fb4e8', fog: '#8ec4e8', fogD: 0.008, amb: 0xdff2ff, lightCol: 0xfff6d6, style: 'meadow',    half: 58, far: 135 },
+      playroom:  { name: 'Level 283: プレイルーム',    wall: '#efe4c8', floor: '#4492b8', ceil: '#fff6e0', fog: '#b5d6e6', fogD: 0.012, amb: 0xffffff, lightCol: 0xffffff, style: 'playroom',  half: 46, far: 115 },
+    };
+
+    const RANKS = [
+      { name: '一般人', pts: 0 }, { name: '注意引き', pts: 2000 }, { name: '変わり者', pts: 6000 },
+      { name: 'トラブルメーカー', pts: 14000 }, { name: 'クラウン', pts: 28000 },
+      { name: 'ジョーカー', pts: 50000 }, { name: 'トリックスター', pts: 85000 },
+      { name: 'ストレンジ', pts: 135000 }, { name: 'ファントム', pts: 200000 },
+      { name: 'グリッチ', pts: 290000 }, { name: 'パラドックス', pts: 410000 },
+      { name: 'ミスティック', pts: 560000 }, { name: 'エラーコード', pts: 740000 },
+      { name: 'アノマリー', pts: 960000 }, { name: 'OUTLIER', pts: 1200000 },
+    ];
+
+    const HATS = [
+      { id: 'none', name: 'なし', price: 0, rarity: 'Common' },
+      { id: 'cone_hat', name: 'カラーコーン帽', price: 600, rarity: 'Common' },
+      { id: 'propeller', name: 'プロペラ帽', price: 1200, rarity: 'Rare' },
+      { id: 'tophat', name: 'トップハット', price: 1500, rarity: 'Rare' },
+      { id: 'santa', name: 'サンタ帽', price: 1800, rarity: 'Rare' },
+      { id: 'crown', name: '王冠', price: 2400, rarity: 'Epic' },
+      { id: 'volt', name: 'ハイボルテージ', price: 3200, rarity: 'Epic' },
+      { id: 'octopus', name: 'タコ (動く触手)', price: 5000, rarity: 'Legendary' },
+      { id: 'angler', name: 'チョウチンアンコウ', price: 5500, rarity: 'Legendary' },
+    ];
+    const SKINS = [
+      { id: 'standard', name: 'スタンダード', price: 0, color: 0x262a32, metal: 0.72, rough: 0.34, rarity: 'Common' },
+      { id: 'crimson', name: 'クリムゾン', price: 1200, color: 0xcc2233, metal: 0.65, rough: 0.28, rarity: 'Rare' },
+      { id: 'neon', name: 'ネオンシアン', price: 1800, color: 0x06b6d4, metal: 0.7, rough: 0.2, rarity: 'Rare' },
+      { id: 'gold', name: 'ゴールド', price: 3000, color: 0xf5be3d, metal: 0.94, rough: 0.16, rarity: 'Epic' },
+      { id: 'holo', name: 'ホログラム', price: 4800, color: 0xa855f7, metal: 0.88, rough: 0.12, rarity: 'Legendary' },
+    ];
+    const DANCES = [
+      { id: 'silly', name: 'シリーダンス (無料)', price: 0, rarity: 'Common' },
+      { id: 'hiphop', name: 'ヒップホップ', price: 1200, rarity: 'Rare' },
+      { id: 'cherry', name: 'チェリーステップ', price: 1600, rarity: 'Rare' },
+      { id: 'freestyle', name: 'フリースタイル', price: 2200, rarity: 'Epic' },
+      { id: 'disco', name: 'ディスコフィーバー', price: 2800, rarity: 'Epic' },
+      { id: 'robot', name: 'ロボットウェーブ', price: 3500, rarity: 'Legendary' },
+    ];
+
+    const SAVE_KEY = 'outlier_160_save_v1';
+    const save = (function () {
+      try {
+        const r = localStorage.getItem(SAVE_KEY);
+        if (r) {
+          const parsed = JSON.parse(r);
+          return Object.assign({
+            pts: 4500, totalPts: 4500, pityEpic: 0, pityLeg: 0,
+            ownedHats: ['none', 'santa'], ownedSkins: ['standard'], ownedDances: ['silly'],
+            hat: 'santa', skin: 'standard', dance: 'silly',
+            gfx: 'balanced', volBgm: 0.45, volSfx: 0.8, volSym: 0.75, sens: 1.0, crt: true, streamer: false,
+          }, parsed);
+        }
+      } catch (e) {}
+      return {
+        pts: 4500, totalPts: 4500, pityEpic: 0, pityLeg: 0,
+        ownedHats: ['none', 'santa'], ownedSkins: ['standard'], ownedDances: ['silly'],
+        hat: 'santa', skin: 'standard', dance: 'silly',
+        gfx: 'balanced', volBgm: 0.45, volSfx: 0.8, volSym: 0.75, sens: 1.0, crt: true, streamer: false,
+      };
+    })();
+    function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
+
+    // Populate "Same Symptom" dropdown
+    const sameSymSel = document.getElementById('lobby-same-sym');
+    SYMPTOMS.forEach(s => {
+      const opt = document.createElement('option');
+      opt.value = s.id; opt.textContent = `${s.icon} ${s.name}`;
+      sameSymSel.appendChild(opt);
+    });
+
+    // =========================================================================
+    // 2. PROCEDURAL WEB AUDIO ENGINE (No external URLs!)
+    // =========================================================================
+    class AudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.masterBgm = null;
+        this.masterSfx = null;
+        this.masterSym = null;
+        this.ambNodes = [];
+        this.ambInterval = null;
+      }
+      init() {
+        try {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            this.ctx = new AC();
+            this.masterBgm = this.ctx.createGain();
+            this.masterSfx = this.ctx.createGain();
+            this.masterSym = this.ctx.createGain();
+            this.masterBgm.connect(this.ctx.destination);
+            this.masterSfx.connect(this.ctx.destination);
+            this.masterSym.connect(this.ctx.destination);
+            this.applyVol();
+          }
+          if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        } catch (e) {}
+      }
+      applyVol() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        this.masterBgm.gain.setTargetAtTime(save.volBgm * 0.28, now, 0.05);
+        this.masterSfx.gain.setTargetAtTime(save.volSfx * 0.55, now, 0.05);
+        this.masterSym.gain.setTargetAtTime(save.volSym * 0.55, now, 0.05);
+      }
+      _tone(freq, dur, type = 'sine', dest = 'sfx', vol = 0.25, slideTo = null) {
+        if (!this.ctx) return;
+        try {
+          const now = this.ctx.currentTime;
+          const o = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          o.type = type;
+          o.frequency.setValueAtTime(freq, now);
+          if (slideTo !== null) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + dur);
+          g.gain.setValueAtTime(vol, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          o.connect(g);
+          g.connect(dest === 'sym' ? this.masterSym : dest === 'bgm' ? this.masterBgm : this.masterSfx);
+          o.start(now); o.stop(now + dur + 0.02);
+        } catch (e) {}
+      }
+      _noise(dur, filterFreq = 900, q = 1.0, dest = 'sfx', vol = 0.25) {
+        if (!this.ctx) return;
+        try {
+          const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+          const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          const flt = this.ctx.createBiquadFilter();
+          flt.type = 'bandpass'; flt.frequency.value = filterFreq; flt.Q.value = q;
+          const g = this.ctx.createGain();
+          const now = this.ctx.currentTime;
+          g.gain.setValueAtTime(vol, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          src.connect(flt); flt.connect(g);
+          g.connect(dest === 'sym' ? this.masterSym : this.masterSfx);
+          src.start(now); src.stop(now + dur + 0.02);
+        } catch (e) {}
+      }
+      ui() { this.init(); this._tone(660, 0.07, 'triangle', 'sfx', 0.16, 880); }
+      emptyClick() { this.init(); this._tone(190, 0.04, 'square', 'sfx', 0.18, 90); }
+      reloadClick() { this.init(); this._tone(520, 0.05, 'triangle', 'sfx', 0.18, 760); setTimeout(() => this._tone(780, 0.06, 'sine', 'sfx', 0.15, 980), 60); }
+      gunshot() {
+        this.init();
+        this._noise(0.16, 1200, 0.6, 'sfx', 0.7);
+        this._tone(190, 0.13, 'sawtooth', 'sfx', 0.45, 42);
+      }
+      hit() {
+        this.init();
+        this._tone(980, 0.08, 'sine', 'sfx', 0.28, 1480);
+        setTimeout(() => this._tone(1320, 0.09, 'triangle', 'sfx', 0.22), 55);
+      }
+      kick() {
+        this.init();
+        this._tone(150, 0.14, 'triangle', 'sfx', 0.4, 48);
+        this._noise(0.1, 450, 0.8, 'sfx', 0.3);
+      }
+      whistle() {
+        this.init();
+        this._tone(2100, 0.32, 'sine', 'sfx', 0.22, 2480);
+        setTimeout(() => this._tone(2200, 0.24, 'sine', 'sfx', 0.18, 1950), 160);
+      }
+      fart() {
+        this.init();
+        this._tone(105, 0.34, 'sawtooth', 'sym', 0.34, 46);
+        this._noise(0.32, 260, 2.4, 'sym', 0.28);
+      }
+      sneeze() {
+        this.init();
+        this._tone(420, 0.12, 'triangle', 'sym', 0.2, 680);
+        setTimeout(() => { this._noise(0.24, 2400, 1.1, 'sym', 0.55); this._tone(220, 0.16, 'sawtooth', 'sym', 0.22, 70); }, 140);
+      }
+      clap() {
+        this.init();
+        this._noise(0.06, 1650, 1.8, 'sym', 0.42);
+        setTimeout(() => this._noise(0.06, 1750, 1.8, 'sym', 0.38), 160);
+      }
+      bulbZap() {
+        this.init();
+        this._tone(120, 0.42, 'sawtooth', 'sym', 0.16, 480);
+        this._noise(0.18, 3200, 2.5, 'sym', 0.18);
+      }
+      sodaHiss() {
+        this.init();
+        this._noise(0.35, 3600, 1.4, 'sfx', 0.22);
+        this._tone(520, 0.12, 'sine', 'sfx', 0.16, 780);
+      }
+      crateChime() {
+        this.init();
+        [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this._tone(f, 0.24, 'triangle', 'sfx', 0.22), i * 85));
+      }
+      beat808(step) {
+        if (!this.ctx) return;
+        const m = step % 4;
+        if (m === 0) this._tone(110, 0.14, 'sine', 'sym', 0.38, 38);
+        else if (m === 2) { this._noise(0.09, 1400, 0.9, 'sym', 0.28); this._tone(190, 0.06, 'triangle', 'sym', 0.18, 95); }
+        else this._noise(0.04, 6500, 2.0, 'sym', 0.12);
+      }
+      stopAmb() {
+        if (this.ambInterval) { clearInterval(this.ambInterval); this.ambInterval = null; }
+        this.ambNodes.forEach(n => { try { n.stop(); n.disconnect(); } catch (e) {} });
+        this.ambNodes.length = 0;
+      }
+      startAmb(mapId) {
+        this.stopAmb();
+        if (!this.ctx) return;
+        try {
+          if (mapId === 'backrooms' || mapId === 'lobby' || mapId === 'airport') {
+            const hum = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            hum.type = 'sawtooth';
+            hum.frequency.value = mapId === 'airport' ? 55 : 60;
+            g.gain.value = 0.06;
+            const lp = this.ctx.createBiquadFilter();
+            lp.type = 'lowpass'; lp.frequency.value = 180;
+            hum.connect(lp); lp.connect(g); g.connect(this.masterBgm);
+            hum.start();
+            this.ambNodes.push(hum);
+          } else if (mapId === 'hotel') {
+            const chords = [[220, 261.6, 329.6], [196, 246.9, 293.7], [174.6, 220, 261.6], [164.8, 207.7, 246.9]];
+            let ci = 0;
+            this.ambInterval = setInterval(() => {
+              if (!this.ctx || screenState === 'title') return;
+              chords[ci % chords.length].forEach(f => this._tone(f, 2.4, 'sine', 'bgm', 0.06));
+              ci++;
+            }, 3200);
+          }
+        } catch (e) {}
+      }
+    }
+    const audio = new AudioEngine();
+
+    // =========================================================================
+    // 3. THREE.JS r128 SETUP, QUALITY PRESETS, CACHES & SPATIAL COLLISION
+    // =========================================================================
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: save.gfx !== 'low',
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: false
+    });
+    function applyQualitySettings() {
+      const pr = save.gfx === 'low' ? 1.0 : save.gfx === 'ultra' ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 1.25);
+      renderer.setPixelRatio(pr);
+      renderer.setSize(window.innerWidth, window.innerHeight, false);
+      renderer.shadowMap.enabled = save.gfx !== 'low';
+      renderer.shadowMap.type = save.gfx === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
+    }
+    applyQualitySettings();
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 130);
+    scene.add(camera);
+
+    // Tactical Flashlight attached to camera (Toggle: L)
+    const flashlight = new THREE.SpotLight(0xfff5db, 0, 26, Math.PI / 5.2, 0.45, 1.5);
+    flashlight.position.set(0.2, -0.15, 0);
+    flashlight.target.position.set(0, -0.15, -5);
+    camera.add(flashlight);
+    camera.add(flashlight.target);
+
+    // First-Person Overseer Pistol attached to camera
+    const gunGroup = new THREE.Group();
+    gunGroup.position.set(0.28, -0.24, -0.44);
+    const gunBodyMat = new THREE.MeshStandardMaterial({ color: 0x262a32, metalness: 0.72, roughness: 0.34 });
+    const gunSlide = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.08, 0.28), gunBodyMat);
+    gunSlide.position.set(0, 0.04, 0);
+    const gunBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.14, 8), new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.88, roughness: 0.25 }));
+    gunBarrel.rotation.x = Math.PI / 2; gunBarrel.position.set(0, 0.045, -0.17);
+    const gunGrip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.08), new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.8 }));
+    gunGrip.position.set(0, -0.04, 0.08); gunGrip.rotation.x = 0.22;
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffd166 }));
+    muzzle.position.set(0, 0.045, -0.28); muzzle.visible = false;
+    gunGroup.add(gunSlide, gunBarrel, gunGrip, muzzle);
+    gunGroup.visible = false;
+    camera.add(gunGroup);
+
+    function applyGunSkin() {
+      const sk = SKINS.find(s => s.id === save.skin) || SKINS[0];
+      gunBodyMat.color.setHex(sk.color);
+      gunBodyMat.metalness = sk.metal;
+      gunBodyMat.roughness = sk.rough;
+    }
+    applyGunSkin();
+
+    // Dedicated scene groups
+    const mapGroup = new THREE.Group(); scene.add(mapGroup);
+    const actorGroup = new THREE.Group(); scene.add(actorGroup);
+    const remoteGroup = new THREE.Group(); scene.add(remoteGroup);
+    const fxGroup = new THREE.Group(); scene.add(fxGroup);
+
+    // Pre-allocated scratch math objects (zero per-frame GC!)
+    const _v1 = new THREE.Vector3();
+    const _quat = new THREE.Quaternion();
+    const _euler = new THREE.Euler();
+    const _scale = new THREE.Vector3();
+    const _color = new THREE.Color();
+
+    // Global caches for Geometry, Material & CanvasTextures
+    const GEO_CACHE = Object.create(null);
+    const MAT_CACHE = Object.create(null);
+    const TEX_CACHE = Object.create(null);
+    function getGeo(key, fn) { if (!GEO_CACHE[key]) GEO_CACHE[key] = fn(); return GEO_CACHE[key]; }
+    function getMat(key, fn) { if (!MAT_CACHE[key]) MAT_CACHE[key] = fn(); return MAT_CACHE[key]; }
+
+    // Procedural Equirectangular Environment Map (compact 256x128, cached once!)
+    function buildEnvMap() {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0.0, '#fff2cc'); g.addColorStop(0.35, '#d8c592');
+      g.addColorStop(0.52, '#3a3428'); g.addColorStop(0.8, '#1e1c18'); g.addColorStop(1.0, '#0c0c0d');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 128);
+      ctx.fillStyle = 'rgba(255,250,220,0.9)';
+      ctx.fillRect(20, 16, 48, 12); ctx.fillRect(105, 14, 55, 12); ctx.fillRect(190, 18, 45, 10);
+      const tex = new THREE.CanvasTexture(c);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      tex.encoding = THREE.sRGBEncoding;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      const env = pmrem.fromEquirectangular(tex).texture;
+      tex.dispose(); pmrem.dispose();
+      return env;
+    }
+    scene.environment = buildEnvMap();
+
+    function createPBRPair(baseColor, style, size = 128) {
+      const key = `${baseColor}|${style}|${size}`;
+      if (TEX_CACHE[key]) return TEX_CACHE[key];
+      const cMap = document.createElement('canvas'); cMap.width = cMap.height = size;
+      const m = cMap.getContext('2d');
+      m.fillStyle = baseColor; m.fillRect(0, 0, size, size);
+      const aniso = save.gfx === 'ultra' ? 4 : save.gfx === 'balanced' ? 2 : 1;
+      if (style === 'wallpaper') {
+        for (let x = 0; x < size; x += 16) { m.fillStyle = 'rgba(0,0,0,0.06)'; m.fillRect(x, 0, 3, size); }
+        m.fillStyle = '#4a3d20'; m.fillRect(0, size - 10, size, 10);
+      } else if (style === 'hotel') {
+        m.fillStyle = '#331515'; m.fillRect(0, size * 0.68, size, size * 0.32);
+        m.strokeStyle = 'rgba(215,175,85,0.32)'; m.lineWidth = 3; m.strokeRect(8, size * 0.72, size - 16, size * 0.22);
+      } else if (style === 'carpet') {
+        for (let i = 0; i < 400; i++) {
+          m.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.04)';
+          m.fillRect(Math.random() * size, Math.random() * size, 2, 2);
+        }
+      } else if (style === 'marble') {
+        const s = size / 4;
+        for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+          m.fillStyle = (x + y) % 2 === 0 ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.16)';
+          m.fillRect(x * s, y * s, s, s);
+        }
+      } else if (style === 'foam') {
+        const cols = ['#ef4444','#3b82f6','#22c55e','#f59e0b'];
+        const s = size / 2;
+        for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) {
+          m.fillStyle = cols[(x + y * 2) % 4]; m.fillRect(x * s, y * s, s, s);
+          m.strokeStyle = 'rgba(0,0,0,0.15)'; m.strokeRect(x * s, y * s, s, s);
+        }
+      } else if (style === 'chalkboard') {
+        m.fillStyle = '#1d3a2c'; m.fillRect(0, 0, size, size);
+        m.strokeStyle = 'rgba(255,255,255,0.65)'; m.lineWidth = 2;
+        m.strokeRect(10, 14, size - 20, 4);
+        m.fillStyle = 'rgba(255,255,255,0.75)'; m.font = 'bold 20px monospace';
+        m.fillText('OUTLIER 101', 18, 58); m.fillText('NO DRUNK!', 24, 92);
+      } else if (style === 'cardboard') {
+        m.fillStyle = '#b48a58'; m.fillRect(0, 0, size, size);
+        m.fillStyle = 'rgba(218,195,148,0.85)'; m.fillRect(size * 0.42, 0, size * 0.16, size);
+      }
+      const map = new THREE.CanvasTexture(cMap); map.encoding = THREE.sRGBEncoding;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = aniso;
+      const pair = { map, bump: null };
+      TEX_CACHE[key] = pair;
+      return pair;
+    }
+    const cardboardPBR = createPBRPair('#b48a58', 'cardboard', 128);
+
+    // =========================================================================
+    // 3B. UNIFIED 2D SPATIAL-HASH COLLISION WORLD (box, obb, circle + LOS + ray)
+    // =========================================================================
+    class CollisionWorld {
+      constructor(cellSize = 8) {
+        this.cellSize = cellSize;
+        this.cells = new Map();
+        this.colliders = [];
+        this.debugGroup = new THREE.Group();
+        this.debugGroup.visible = false;
+        scene.add(this.debugGroup);
+      }
+      clear() {
+        this.cells.clear();
+        this.colliders.length = 0;
+        while (this.debugGroup.children.length) {
+          const c = this.debugGroup.children[0];
+          this.debugGroup.remove(c);
+          if (c.geometry) c.geometry.dispose();
+        }
+      }
+      _key(cx, cz) { return ((cx + 512) << 11) | (cz + 512); }
+      _insert(col, minX, maxX, minZ, maxZ) {
+        this.colliders.push(col);
+        const cs = this.cellSize;
+        const x0 = Math.floor(minX / cs), x1 = Math.floor(maxX / cs);
+        const z0 = Math.floor(minZ / cs), z1 = Math.floor(maxZ / cs);
+        for (let cx = x0; cx <= x1; cx++) {
+          for (let cz = z0; cz <= z1; cz++) {
+            const k = this._key(cx, cz);
+            let arr = this.cells.get(k);
+            if (!arr) { arr = []; this.cells.set(k, arr); }
+            arr.push(col);
+          }
+        }
+      }
+      addSolidBox(cx, cz, w, d, minY = 0, maxY = 4, blockLOS = true, walkableTop = false) {
+        const hx = w * 0.5, hz = d * 0.5;
+        this._insert({ type: 'box', minX: cx - hx, maxX: cx + hx, minZ: cz - hz, maxZ: cz + hz, minY, maxY, blockLOS, walkableTop }, cx - hx, cx + hx, cz - hz, cz + hz);
+      }
+      addSolidOBB(cx, cz, w, d, rotY = 0, minY = 0, maxY = 2.5, blockLOS = true, walkableTop = false) {
+        const hx = w * 0.5, hz = d * 0.5;
+        const cos = Math.cos(rotY), sin = Math.sin(rotY);
+        const extX = Math.abs(cos) * hx + Math.abs(sin) * hz;
+        const extZ = Math.abs(sin) * hx + Math.abs(cos) * hz;
+        this._insert({ type: 'obb', cx, cz, hx, hz, cos, sin, minY, maxY, blockLOS, walkableTop }, cx - extX, cx + extX, cz - extZ, cz + extZ);
+      }
+      addSolidCylinder(x, z, r, minY = 0, maxY = 4, blockLOS = true, walkableTop = false) {
+        this._insert({ type: 'circle', x, z, r, minY, maxY, blockLOS, walkableTop }, x - r, x + r, z - r, z + r);
+      }
+      getFloorHeight(x, z, curY = 0) {
+        let top = 0;
+        const cs = this.cellSize;
+        const arr = this.cells.get(this._key(Math.floor(x / cs), Math.floor(z / cs)));
+        if (!arr) return 0;
+        for (let i = 0; i < arr.length; i++) {
+          const c = arr[i];
+          if (!c.walkableTop) continue;
+          if (c.maxY > curY + 0.65) continue;
+          if (c.type === 'box' && x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ) {
+            if (c.maxY > top) top = c.maxY;
+          } else if (c.type === 'circle') {
+            const dx = x - c.x, dz = z - c.z;
+            if (dx * dx + dz * dz <= c.r * c.r && c.maxY > top) top = c.maxY;
+          }
+        }
+        return top;
+      }
+      resolve(pos, r = 0.42, footY = 0) {
+        const cs = this.cellSize;
+        let hitAny = false;
+        for (let pass = 0; pass < 3; pass++) {
+          const x0 = Math.floor((pos.x - r) / cs), x1 = Math.floor((pos.x + r) / cs);
+          const z0 = Math.floor((pos.z - r) / cs), z1 = Math.floor((pos.z + r) / cs);
+          for (let cx = x0; cx <= x1; cx++) {
+            for (let cz = z0; cz <= z1; cz++) {
+              const arr = this.cells.get(this._key(cx, cz));
+              if (!arr) continue;
+              for (let i = 0; i < arr.length; i++) {
+                const c = arr[i];
+                if (c.walkableTop && c.maxY <= footY + 0.65) continue;
+                if (c.maxY <= footY + 0.05) continue;
+                if (c.type === 'box') {
+                  const nx = Math.max(c.minX, Math.min(pos.x, c.maxX));
+                  const nz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+                  const dx = pos.x - nx, dz = pos.z - nz;
+                  const d2 = dx * dx + dz * dz;
+                  if (d2 < r * r) {
+                    hitAny = true;
+                    if (d2 > 1e-6) {
+                      const d = Math.sqrt(d2), push = r - d;
+                      pos.x += (dx / d) * push; pos.z += (dz / d) * push;
+                    } else {
+                      const dl = Math.abs(pos.x - c.minX), dr = Math.abs(c.maxX - pos.x);
+                      const dt = Math.abs(pos.z - c.minZ), db = Math.abs(c.maxZ - pos.z);
+                      const m = Math.min(dl, dr, dt, db);
+                      if (m === dl) pos.x = c.minX - r; else if (m === dr) pos.x = c.maxX + r;
+                      else if (m === dt) pos.z = c.minZ - r; else pos.z = c.maxZ + r;
+                    }
+                  }
+                } else if (c.type === 'circle') {
+                  const dx = pos.x - c.x, dz = pos.z - c.z;
+                  const minD = r + c.r, d2 = dx * dx + dz * dz;
+                  if (d2 < minD * minD) {
+                    hitAny = true;
+                    const d = Math.sqrt(d2) || 0.001;
+                    pos.x = c.x + (dx / d) * minD; pos.z = c.z + (dz / d) * minD;
+                  }
+                } else if (c.type === 'obb') {
+                  const rx = pos.x - c.cx, rz = pos.z - c.cz;
+                  const lx = rx * c.cos + rz * c.sin;
+                  const lz = -rx * c.sin + rz * c.cos;
+                  const nx = Math.max(-c.hx, Math.min(lx, c.hx));
+                  const nz = Math.max(-c.hz, Math.min(lz, c.hz));
+                  const dx = lx - nx, dz = lz - nz;
+                  const d2 = dx * dx + dz * dz;
+                  if (d2 < r * r) {
+                    hitAny = true;
+                    const d = Math.sqrt(d2) || 0.001, push = r - d;
+                    const plx = (dx / d) * push, plz = (dz / d) * push;
+                    pos.x += plx * c.cos - plz * c.sin;
+                    pos.z += plx * c.sin + plz * c.cos;
+                  }
+                }
+              }
+            }
+          }
+        }
+        return hitAny;
+      }
+      hasLineOfSight(ax, az, bx, bz) {
+        const dx = bx - ax, dz = bz - az, dist = Math.hypot(dx, dz);
+        const steps = Math.max(1, Math.ceil(dist / 0.8));
+        const cs = this.cellSize;
+        for (let s = 1; s < steps; s++) {
+          const u = s / steps;
+          const px = ax + dx * u, pz = az + dz * u;
+          const arr = this.cells.get(this._key(Math.floor(px / cs), Math.floor(pz / cs)));
+          if (!arr) continue;
+          for (let i = 0; i < arr.length; i++) {
+            const c = arr[i];
+            if (!c.blockLOS || c.maxY < 1.05) continue;
+            if (c.type === 'box' && px >= c.minX && px <= c.maxX && pz >= c.minZ && pz <= c.maxZ) return false;
+            if (c.type === 'circle' && (px - c.x) ** 2 + (pz - c.z) ** 2 <= c.r * c.r) return false;
+          }
+        }
+        return true;
+      }
+      clipCamera(ox, oz, tx, tz) {
+        const dx = tx - ox, dz = tz - oz, dist = Math.hypot(dx, dz);
+        const steps = Math.max(1, Math.ceil(dist / 0.35));
+        const cs = this.cellSize;
+        for (let s = 1; s <= steps; s++) {
+          const u = s / steps;
+          const px = ox + dx * u, pz = oz + dz * u;
+          const arr = this.cells.get(this._key(Math.floor(px / cs), Math.floor(pz / cs)));
+          if (!arr) continue;
+          for (let i = 0; i < arr.length; i++) {
+            const c = arr[i];
+            if (!c.blockLOS || c.maxY < 1.25) continue;
+            if ((c.type === 'box' && px >= c.minX && px <= c.maxX && pz >= c.minZ && pz <= c.maxZ) ||
+                (c.type === 'circle' && (px - c.x) ** 2 + (pz - c.z) ** 2 <= (c.r + 0.2) ** 2)) {
+              return Math.max(0.18, (s - 1) / steps);
+            }
+          }
+        }
+        return 1.0;
+      }
+      rebuildDebug() {
+        while (this.debugGroup.children.length) {
+          const c = this.debugGroup.children[0];
+          this.debugGroup.remove(c); if (c.geometry) c.geometry.dispose();
+        }
+        const mBox = getMat('dbgBox', () => new THREE.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true, transparent: true, opacity: 0.45 }));
+        const mCyl = getMat('dbgCyl', () => new THREE.MeshBasicMaterial({ color: 0xf59e0b, wireframe: true, transparent: true, opacity: 0.45 }));
+        for (let i = 0; i < this.colliders.length; i++) {
+          const c = this.colliders[i];
+          const h = Math.max(0.2, c.maxY - c.minY);
+          if (c.type === 'box') {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(c.maxX - c.minX, h, c.maxZ - c.minZ), mBox);
+            mesh.position.set((c.minX + c.maxX) * 0.5, c.minY + h * 0.5, (c.minZ + c.maxZ) * 0.5);
+            this.debugGroup.add(mesh);
+          } else if (c.type === 'obb') {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(c.hx * 2, h, c.hz * 2), mBox);
+            mesh.position.set(c.cx, c.minY + h * 0.5, c.cz); mesh.rotation.y = Math.atan2(c.sin, c.cos);
+            this.debugGroup.add(mesh);
+          } else if (c.type === 'circle') {
+            const mesh = new THREE.Mesh(new THREE.CylinderGeometry(c.r, c.r, h, 8), mCyl);
+            mesh.position.set(c.x, c.minY + h * 0.5, c.z);
+            this.debugGroup.add(mesh);
+          }
+        }
+      }
+    }
+    const world = new CollisionWorld(8);
+
+    // =========================================================================
+    // 4. PROCEDURAL HELPERS & ALL 33 MULTI-PART RANDOM OBJECTS
+    // =========================================================================
+    function makeCapsuleMesh(radius, length, mat, seg = 8) {
+      const grp = new THREE.Group();
+      const cyl = new THREE.Mesh(getGeo(`capC_${radius}_${length}_${seg}`, () => new THREE.CylinderGeometry(radius, radius, length, seg)), mat);
+      const sphGeo = getGeo(`capS_${radius}_${seg}`, () => new THREE.SphereGeometry(radius, seg, seg));
+      const top = new THREE.Mesh(sphGeo, mat); top.position.y = length * 0.5;
+      const bot = new THREE.Mesh(sphGeo, mat); bot.position.y = -length * 0.5;
+      grp.add(cyl, top, bot);
+      return grp;
+    }
+
+    function matteM(col) { return getMat(`matte_${col}`, () => new THREE.MeshStandardMaterial({ color: col, roughness: 0.78, metalness: 0.05 })); }
+    function glossM(col) { return getMat(`gloss_${col}`, () => new THREE.MeshStandardMaterial({ color: col, roughness: 0.2, metalness: 0.15 })); }
+    function metalM(col = 0x9ca3af) { return getMat(`metal_${col}`, () => new THREE.MeshStandardMaterial({ color: col, roughness: 0.3, metalness: 0.85 })); }
+
+    function buildRandomObject(objId, seed = 0.3) {
+      const g = new THREE.Group();
+      const palette = [0xdc2626, 0x2563eb, 0x16a34a, 0xeab308, 0x9333ea, 0xea580c, 0x0891b2];
+      const randCol = () => palette[Math.floor((Math.abs(seed * 997) % 1) * palette.length)];
+
+      switch (objId) {
+        case 'cone': {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.56), matteM(0x1f2937)); base.position.y = 0.03;
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.86, 12), matteM(0xff5a1f)); cone.position.y = 0.49;
+          const band = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.12, 12), matteM(0xf8fafc)); band.position.y = 0.56;
+          g.add(base, cone, band); break;
+        }
+        case 'chair': {
+          const seat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.06, 0.5), matteM(0x374151)); seat.position.y = 0.46;
+          const back = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.46, 0.05), matteM(0x374151)); back.position.set(0, 0.72, -0.22);
+          [[-0.22,-0.2],[0.22,-0.2],[-0.22,0.2],[0.22,0.2]].forEach(([x,z]) => {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.46, 8), metalM());
+            leg.position.set(x, 0.23, z); g.add(leg);
+          });
+          g.add(seat, back); break;
+        }
+        case 'box': {
+          const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.66, 0.76), getMat('cardMat', () => new THREE.MeshStandardMaterial({ map: cardboardPBR.map, roughness: 0.9 })));
+          body.position.y = 0.33; g.add(body); break;
+        }
+        case 'tv': {
+          const shell = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.66, 0.58), matteM(0x2d323a)); shell.position.y = 0.33;
+          const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.46), getMat('crtScr', () => new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x38bdf8, emissiveIntensity: 0.35 })));
+          scr.position.set(-0.04, 0.34, 0.295);
+          const antL = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.42, 6), metalM()); antL.position.set(-0.12, 0.82, 0); antL.rotation.z = 0.45;
+          const antR = antL.clone(); antR.position.x = 0.12; antR.rotation.z = -0.45;
+          g.add(shell, scr, antL, antR); break;
+        }
+        case 'extinguisher': {
+          const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.68, 12), glossM(0xdc2626)); cyl.position.y = 0.36;
+          const head = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.14, 10), metalM(0x1f2937)); head.position.y = 0.76;
+          const hose = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.06), matteM(0x111827)); hose.position.set(0.18, 0.54, 0);
+          g.add(cyl, head, hose); break;
+        }
+        case 'sign': {
+          const pA = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.78, 0.04), matteM(0xfacc15)); pA.position.set(0, 0.38, 0.14); pA.rotation.x = -0.22;
+          const pB = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.78, 0.04), matteM(0xeab308)); pB.position.set(0, 0.38, -0.14); pB.rotation.x = 0.22;
+          g.add(pA, pB); break;
+        }
+        case 'bin': {
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.74, 12), matteM(0x4b5563)); body.position.y = 0.37;
+          const rim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.03, 6, 12), matteM(0x1f2937)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.74;
+          g.add(body, rim); break;
+        }
+        case 'barrel': {
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.96, 14), matteM(0x1d4ed8)); body.position.y = 0.48;
+          [0.24, 0.48, 0.72].forEach(y => {
+            const band = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.025, 6, 14), metalM(0x1e293b)); band.rotation.x = Math.PI / 2; band.position.y = y; g.add(band);
+          });
+          g.add(body); break;
+        }
+        case 'duck': {
+          const yMat = glossM(0xfde047);
+          const body = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), yMat); body.scale.set(1, 0.78, 1.25); body.position.y = 0.24;
+          const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), yMat); head.position.set(0, 0.5, 0.2);
+          const beak = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.16), matteM(0xf97316)); beak.position.set(0, 0.48, 0.38);
+          g.add(body, head, beak); break;
+        }
+        case 'toilet': {
+          const wM = glossM(0xf8fafc);
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.42, 12), wM); base.position.y = 0.21;
+          const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.22, 0.22, 12), wM); bowl.position.set(0, 0.46, 0.08);
+          const tank = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.52, 0.24), wM); tank.position.set(0, 0.68, -0.2);
+          g.add(base, bowl, tank); break;
+        }
+        case 'microwave': {
+          const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.46, 0.48), matteM(0xe5e7eb)); body.position.y = 0.23;
+          const door = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.32), matteM(0x111827)); door.position.set(-0.08, 0.23, 0.245);
+          const pad = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.32), matteM(0x6b7280)); pad.position.set(0.26, 0.23, 0.245);
+          g.add(body, door, pad); break;
+        }
+        case 'suitcase': {
+          const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.82, 0.3), glossM(0x7c2d12)); body.position.y = 0.41;
+          const handle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.06), metalM(0x1f2937)); handle.position.y = 0.88;
+          g.add(body, handle); break;
+        }
+        case 'plant': {
+          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.18, 0.38, 12), matteM(0xa85232)); pot.position.y = 0.19;
+          const leafM = matteM(0x2d6a3e);
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.52, 8), leafM);
+            leaf.position.set(Math.cos(a) * 0.14, 0.58, Math.sin(a) * 0.14);
+            leaf.rotation.set(Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55);
+            g.add(leaf);
+          }
+          g.add(pot); break;
+        }
+        case 'vending': {
+          const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.85, 0.72), glossM(0xb91c1c)); body.position.y = 0.925;
+          const disp = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.86), getMat('vendDisp', () => new THREE.MeshStandardMaterial({ color: 0xeef6ff, emissive: 0x3b82f6, emissiveIntensity: 0.45 })));
+          disp.position.set(0, 1.18, 0.365);
+          g.add(body, disp); break;
+        }
+        case 'ladder': {
+          const am = metalM(0xd1d5db), rm = matteM(0xf5c518);
+          [-0.22, 0.22].forEach(x => {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.45, 0.08), am);
+            rail.position.set(x, 0.72, 0); rail.rotation.x = 0.18; g.add(rail);
+          });
+          for (let i = 0; i < 4; i++) {
+            const step = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 0.12), rm);
+            step.position.set(0, 0.28 + i * 0.28, 0.09 - i * 0.05); g.add(step);
+          }
+          break;
+        }
+        case 'boombox': {
+          const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.36, 0.26), matteM(0x27272a)); body.position.y = 0.2;
+          [-0.24, 0.24].forEach(x => {
+            const spk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 14), metalM(0x9ca3af));
+            spk.rotation.x = Math.PI / 2; spk.position.set(x, 0.2, 0.13); g.add(spk);
+          });
+          g.add(body); break;
+        }
+        case 'lamp': {
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.06, 14), matteM(0x222222)); base.position.y = 0.03;
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 8), metalM(0xd4af37)); pole.position.y = 0.78;
+          const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 0.34, 14, 1, true), getMat('lampShade', () => new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xffd27d, emissiveIntensity: 0.7, side: THREE.DoubleSide })));
+          shade.position.y = 1.54;
+          g.add(base, pole, shade); break;
+        }
+        case 'books': {
+          const cols = [0x991b1b, 0x1e40af, 0x166534, 0xb45309, 0x5b21b6];
+          for (let i = 0; i < 5; i++) {
+            const bk = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.34), matteM(cols[i]));
+            bk.position.set(((i % 2 === 0 ? -1 : 1) * 0.02), 0.04 + i * 0.082, 0); g.add(bk);
+          }
+          break;
+        }
+        case 'coffee': {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.56, 0.36), metalM(0x6b7280)); base.position.y = 0.28;
+          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.22, 12), glossM(0x2b1d12)); pot.position.set(0, 0.16, 0.18);
+          g.add(base, pot); break;
+        }
+        case 'ball': {
+          const sp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), matteM(0xea580c)); sp.position.y = 0.28;
+          g.add(sp); break;
+        }
+        case 'cart': {
+          const basket = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.48, 0.78), getMat('wireCart', () => new THREE.MeshStandardMaterial({ color: 0xb0b8c4, wireframe: true }))); basket.position.y = 0.7;
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.06, 0.76), metalM()); base.position.y = 0.22;
+          g.add(basket, base); break;
+        }
+        case 'crate': {
+          const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 0.76), matteM(0x8c6239)); body.position.y = 0.36;
+          g.add(body); break;
+        }
+        case 'guitar': {
+          const b1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.12, 14), glossM(0xb45309)); b1.rotation.x = Math.PI / 2; b1.position.y = 0.28;
+          const neck = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.05), matteM(0x3b2210)); neck.position.y = 0.88;
+          g.add(b1, neck); break;
+        }
+        case 'mannequin': {
+          const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 8), metalM()); stand.position.y = 0.45;
+          const torso = makeCapsuleMesh(0.2, 0.42, matteM(0xe7dfd1), 10); torso.position.y = 1.15;
+          g.add(stand, torso); break;
+        }
+        case 'sodacan': {
+          const can = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.64, 14), metalM(randCol())); can.position.y = 0.32;
+          g.add(can); break;
+        }
+        case 'hydrant': {
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.72, 12), glossM(0xdc2626)); body.position.y = 0.36;
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), glossM(0xdc2626)); cap.position.y = 0.72;
+          g.add(body, cap); break;
+        }
+        case 'monitor': {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 0.26), matteM(0x1f2937)); base.position.y = 0.02;
+          const scr = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.48, 0.04), getMat('monScr', () => new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x0ea5e9, emissiveIntensity: 0.45 }))); scr.position.y = 0.46;
+          g.add(base, scr); break;
+        }
+        // ---- Terror Hotel Exclusives (Update 1.6.0) ----
+        case 'piano': {
+          const blk = glossM(0x141418);
+          const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.42, 1.45), blk); body.position.y = 0.84;
+          const keys = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.08, 0.22), glossM(0xf8fafc)); keys.position.set(0, 0.72, 0.74);
+          [[-0.52,0.58],[0.52,0.58],[0,-0.58]].forEach(([x,z]) => {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.72, 8), blk); leg.position.set(x, 0.36, z); g.add(leg);
+          });
+          g.add(body, keys); break;
+        }
+        case 'bust': {
+          const mar = glossM(0xe5e0d6);
+          const ped = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 0.42), matteM(0x4b5563)); ped.position.y = 0.36;
+          const sh = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.26, 0.22), mar); sh.position.y = 0.85;
+          const hd = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), mar); hd.position.y = 1.12;
+          g.add(ped, sh, hd); break;
+        }
+        case 'armchair': {
+          const vel = matteM(0x6b151a);
+          const seat = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.38, 0.78), vel); seat.position.y = 0.32;
+          const back = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.68, 0.2), vel); back.position.set(0, 0.68, -0.3);
+          const aL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.3, 0.78), vel); aL.position.set(-0.4, 0.56, 0);
+          const aR = aL.clone(); aR.position.x = 0.4;
+          g.add(seat, back, aL, aR); break;
+        }
+        case 'typewriter': {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.5), matteM(0x1f2937)); base.position.y = 0.13;
+          const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.56, 10), metalM(0x374151));
+          roller.rotation.z = Math.PI / 2; roller.position.set(0, 0.32, -0.14);
+          const paper = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.02), matteM(0xf8fafc));
+          paper.position.set(0, 0.46, -0.14); paper.rotation.x = -0.18;
+          g.add(base, roller, paper); break;
+        }
+        case 'tablelamp': {
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.14, 12), metalM(0xd4af37)); base.position.y = 0.07;
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.38, 8), metalM(0xd4af37)); stem.position.y = 0.32;
+          const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, 0.28, 12), getMat('tLampShade', () => new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 0.7 })));
+          shade.position.y = 0.58;
+          g.add(base, stem, shade); break;
+        }
+        default: { // robot
+          const col = randCol();
+          const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 0.32), metalM(col)); torso.position.y = 0.62;
+          const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.28), metalM(col)); head.position.y = 1.06;
+          const eye = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.04), getMat('roboEye', () => new THREE.MeshBasicMaterial({ color: 0x22d3ee }))); eye.position.set(0, 1.08, 0.14);
+          g.add(torso, head, eye); break;
+        }
+      }
+      g.traverse(o => { if (o.isMesh) { o.castShadow = save.gfx !== 'low'; o.receiveShadow = true; } });
+      return g;
+    }
+
+    // =========================================================================
+    // 5. TWO-LEVEL RIG HIERARCHY: rootGroup -> animPivot (+Z facing!)
+    //    FIXES 3rd-person body turning completely!
+    // =========================================================================
+    const suitBaseMat = new THREE.MeshStandardMaterial({ color: 0xe6c86e, roughness: 0.62, metalness: 0.06 });
+    const overseerCoatMat = new THREE.MeshStandardMaterial({ color: 0x1e222a, roughness: 0.55, metalness: 0.25 });
+    const gearMat = new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.7, metalness: 0.28 });
+    const visorMat = new THREE.MeshStandardMaterial({ color: 0x0b1018, roughness: 0.06, metalness: 0.96 });
+    const overseerVisorMat = new THREE.MeshStandardMaterial({ color: 0x220508, emissive: 0xff3344, emissiveIntensity: 0.9, roughness: 0.1, metalness: 0.8 });
+
+    function buildHat(id) {
+      const g = new THREE.Group();
+      if (id === 'santa') {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.055, 8, 14), matteM(0xf8f8f8)); rim.rotation.x = Math.PI / 2;
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.46, 10), matteM(0xdc2626)); cone.position.set(0, 0.22, -0.05); cone.rotation.x = -0.35;
+        const pom = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), matteM(0xffffff)); pom.position.set(0, 0.41, -0.2);
+        g.add(rim, cone, pom);
+      } else if (id === 'crown') {
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.19, 0.2, 6), metalM(0xffd700));
+        m.position.y = 0.12; g.add(m);
+      } else if (id === 'cone_hat') {
+        const c = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.46, 12), matteM(0xff5e1a)); c.position.y = 0.23; g.add(c);
+      } else if (id === 'tophat') {
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 14), gearMat);
+        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.34, 14), gearMat); top.position.y = 0.18; g.add(brim, top);
+      } else if (id === 'propeller') {
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), matteM(0x3b82f6));
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.02, 0.07), getMat('propBlade', () => new THREE.MeshBasicMaterial({ color: 0xfacc15 }))); blade.position.y = 0.26; blade.name = 'spin';
+        g.add(cap, blade);
+      } else if (id === 'volt') {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 8, 16), getMat('voltRing', () => new THREE.MeshBasicMaterial({ color: 0xc084fc }))); ring.rotation.x = Math.PI / 2; ring.position.y = 0.16; ring.name = 'spin';
+        g.add(ring);
+      } else if (id === 'octopus') {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), glossM(0xe11d48)); b.position.y = 0.14; g.add(b);
+      } else if (id === 'angler') {
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), getMat('anglerGlow', () => new THREE.MeshBasicMaterial({ color: 0x22d3ee }))); bulb.position.set(0, 0.3, 0.32); g.add(bulb);
+      }
+      return g;
+    }
+
+    function createRig(isOverseer = false, hatId = 'none') {
+      // LEVEL 1: rootGroup — owns world (x, y, z) AND facing yaw (rotation.y) ONLY!
+      const rootGroup = new THREE.Group();
+      // LEVEL 2: animPivot — owns ALL twists, tilts, breakdance spins, scale, squash-stretch!
+      const animPivot = new THREE.Group();
+      rootGroup.add(animPivot);
+
+      const suitMat = isOverseer ? overseerCoatMat : suitBaseMat.clone();
+      const vMat = isOverseer ? overseerVisorMat : visorMat;
+
+      const hips = new THREE.Group(); hips.position.y = 0.94; animPivot.add(hips);
+      const pelvis = new THREE.Mesh(getGeo('rigPelvis', () => new THREE.BoxGeometry(0.32, 0.16, 0.22)), suitMat); hips.add(pelvis);
+
+      // Big Butt inflatable spheres
+      const buttGeo = getGeo('rigButt', () => new THREE.SphereGeometry(0.14, 10, 10));
+      const buttL = new THREE.Mesh(buttGeo, suitMat); buttL.position.set(-0.1, -0.02, -0.14); buttL.visible = false;
+      const buttR = new THREE.Mesh(buttGeo, suitMat); buttR.position.set(0.1, -0.02, -0.14); buttR.visible = false;
+      hips.add(buttL, buttR);
+
+      const spine = new THREE.Group(); spine.position.y = 0.08; hips.add(spine);
+      const chest = new THREE.Mesh(getGeo('rigChest', () => new THREE.BoxGeometry(0.36, 0.42, 0.24)), suitMat); chest.position.y = 0.21; spine.add(chest);
+      const vest = new THREE.Mesh(getGeo('rigVest', () => new THREE.BoxGeometry(0.38, 0.3, 0.26)), gearMat); vest.position.y = 0.22; spine.add(vest);
+      // Backpack air-tank at LOCAL -Z (so front face/visor is ALWAYS LOCAL +Z!)
+      const pack = new THREE.Mesh(getGeo('rigPack', () => new THREE.BoxGeometry(0.28, 0.36, 0.16)), gearMat); pack.position.set(0, 0.22, -0.2); spine.add(pack);
+
+      const head = new THREE.Group(); head.position.y = 0.56; spine.add(head);
+      const hood = new THREE.Mesh(getGeo('rigHood', () => new THREE.SphereGeometry(0.21, 12, 10)), suitMat); head.add(hood);
+      const visor = new THREE.Mesh(getGeo('rigVisor', () => new THREE.SphereGeometry(0.18, 12, 10)), vMat);
+      visor.scale.set(1.06, 0.72, 0.56); visor.position.set(0, 0.02, 0.14); head.add(visor);
+      const mask = new THREE.Mesh(getGeo('rigMask', () => new THREE.CylinderGeometry(0.055, 0.055, 0.07, 8)), gearMat);
+      mask.rotation.x = Math.PI / 2; mask.position.set(0, -0.09, 0.18); head.add(mask);
+
+      // Hats ONLY worn by Overseers (Update 1.4.0)
+      const hatSlot = new THREE.Group(); hatSlot.position.y = 0.19;
+      if (isOverseer && hatId && hatId !== 'none') hatSlot.add(buildHat(hatId));
+      head.add(hatSlot);
+
+      // Arms
+      const makeArm = (side) => {
+        const sh = new THREE.Group(); sh.position.set(side * 0.25, 0.38, 0);
+        const up = makeCapsuleMesh(0.065, 0.2, suitMat); up.position.y = -0.14; sh.add(up);
+        const el = new THREE.Group(); el.position.y = -0.28; sh.add(el);
+        const fo = makeCapsuleMesh(0.055, 0.18, suitMat); fo.position.y = -0.13; el.add(fo);
+        const hand = new THREE.Mesh(getGeo('rigHand', () => new THREE.BoxGeometry(0.08, 0.1, 0.07)), gearMat); hand.position.y = -0.27; el.add(hand);
+        spine.add(sh); return { sh, el, hand };
+      };
+      const armL = makeArm(-1), armR = makeArm(1);
+
+      // Bottle prop for Drunk
+      const bottle = new THREE.Mesh(
+        getGeo('rigBottle', () => new THREE.CylinderGeometry(0.032, 0.04, 0.22, 8)),
+        getMat('bottleM', () => new THREE.MeshStandardMaterial({ color: 0x1e5631, roughness: 0.12, transparent: true, opacity: 0.85 }))
+      );
+      bottle.position.set(0, -0.32, 0.08); bottle.rotation.x = Math.PI / 2; bottle.visible = false;
+      armR.el.add(bottle);
+
+      // Legs with Ankle & Toe pivots for TRUE Moonwalk
+      const makeLeg = (side) => {
+        const hip = new THREE.Group(); hip.position.set(side * 0.11, -0.05, 0);
+        const th = makeCapsuleMesh(0.082, 0.26, suitMat); th.position.y = -0.2; hip.add(th);
+        const knee = new THREE.Group(); knee.position.y = -0.4; hip.add(knee);
+        const sn = makeCapsuleMesh(0.072, 0.26, suitMat); sn.position.y = -0.19; knee.add(sn);
+        const ankle = new THREE.Group(); ankle.position.y = -0.39; knee.add(ankle);
+        const heel = new THREE.Mesh(getGeo('rigHeel', () => new THREE.BoxGeometry(0.13, 0.1, 0.14)), gearMat); heel.position.set(0, -0.04, -0.01); ankle.add(heel);
+        const toe = new THREE.Group(); toe.position.set(0, -0.05, 0.08); ankle.add(toe);
+        const toeCap = new THREE.Mesh(getGeo('rigToe', () => new THREE.BoxGeometry(0.125, 0.075, 0.11)), gearMat); toeCap.position.set(0, 0.01, 0.05); toe.add(toeCap);
+        hips.add(hip); return { hip, knee, ankle, toe };
+      };
+      const legL = makeLeg(-1), legR = makeLeg(1);
+
+      // Human Lightbulb PointLight (only active when glowing — zero wasted GPU cost!)
+      const bulbLight = new THREE.PointLight(0xffe082, 0, 8);
+      bulbLight.position.set(0, 1.4, 0); animPivot.add(bulbLight);
+
+      // Random Object Morph Slot
+      const objSlot = new THREE.Group(); objSlot.visible = false; animPivot.add(objSlot);
+
+      // Orientation Ground Arrow (visible in Lab & Lobby)
+      const arrow = new THREE.Group();
+      const shaft = new THREE.Mesh(getGeo('arrShaft', () => new THREE.PlaneGeometry(0.12, 0.72)), getMat('arrMat1', () => new THREE.MeshBasicMaterial({ color: 0xf5b841, transparent: true, opacity: 0.75, side: THREE.DoubleSide })));
+      shaft.rotation.x = -Math.PI / 2; shaft.position.set(0, 0.03, 0.48);
+      const tip = new THREE.Mesh(getGeo('arrTip', () => new THREE.ConeGeometry(0.18, 0.3, 3)), getMat('arrMat2', () => new THREE.MeshBasicMaterial({ color: 0xf5b841, transparent: true, opacity: 0.85 })));
+      tip.rotation.x = Math.PI / 2; tip.position.set(0, 0.03, 0.92);
+      arrow.add(shaft, tip); arrow.visible = false;
+      rootGroup.add(arrow);
+
+      rootGroup.traverse(o => { if (o.isMesh && o !== shaft && o !== tip) { o.castShadow = save.gfx !== 'low'; o.receiveShadow = true; } });
+      return {
+        rootGroup, animPivot, hips, spine, head, hatSlot, armL, armR, legL, legR,
+        buttL, buttR, bottle, objSlot, bulbLight, suitMat, arrow,
+        isOverseer, objId: null, propYaw: 0, sizeMode: 'normal', customScale: 1.0
+      };
+    }
+
+    function setRigObject(rig, objId) {
+      while (rig.objSlot.children.length) rig.objSlot.remove(rig.objSlot.children[0]);
+      rig.objId = objId;
+      rig.objSlot.add(buildRandomObject(objId, Math.random()));
+    }
+
+    function resetAnimPose(rig) {
+      rig.animPivot.rotation.set(0, 0, 0);
+      rig.animPivot.position.set(0, 0, 0);
+      rig.hips.position.set(0, 0.94, 0);
+      rig.hips.rotation.set(0, 0, 0);
+      rig.spine.rotation.set(0, 0, 0);
+      rig.head.rotation.set(0, 0, 0);
+      rig.armL.sh.rotation.set(0, 0, 0); rig.armL.el.rotation.set(0, 0, 0);
+      rig.armR.sh.rotation.set(0, 0, 0); rig.armR.el.rotation.set(0, 0, 0);
+      rig.legL.hip.rotation.set(0, 0, 0); rig.legL.knee.rotation.set(0, 0, 0); rig.legL.ankle.rotation.set(0, 0, 0); rig.legL.toe.rotation.set(0, 0, 0);
+      rig.legR.hip.rotation.set(0, 0, 0); rig.legR.knee.rotation.set(0, 0, 0); rig.legR.ankle.rotation.set(0, 0, 0); rig.legR.toe.rotation.set(0, 0, 0);
+      rig.bottle.visible = false;
+      rig.buttL.visible = false; rig.buttR.visible = false;
+      rig.bulbLight.intensity = 0;
+      if (!rig.isOverseer && rig.suitMat.emissive) rig.suitMat.emissive.setHex(0x000000);
+    }
+
+    // Full-Body Procedural Animator (writes strictly to animPivot / child joints — NEVER rootGroup.rotation.y!)
+    function animateRig(rig, t, speed, symId, gauge = 0, flags = {}, posRef = null) {
+      const spinHat = rig.hatSlot.getObjectByName('spin');
+      if (spinHat) spinHat.rotation.y = t * 5;
+
+      let sx = rig.customScale, sy = rig.customScale, sz = rig.customScale;
+      if (rig.sizeMode === 'tiny') sx = sy = sz = 0.42;
+      else if (rig.sizeMode === 'giant') sx = sy = sz = 1.95;
+      else if (rig.sizeMode === 'tall') { sx = sz = 0.65; sy = 1.65; }
+      else if (rig.sizeMode === 'wide') { sx = 1.65; sy = 0.62; sz = 1.5; }
+      else if (rig.sizeMode === 'pulse') { const p = 0.95 + Math.sin(t * 4.5) * 0.4; sx = sy = sz = p; }
+      rig.head.scale.setScalar(rig.sizeMode === 'bobble' ? 2.25 : rig.sizeMode === 'micro' ? 0.45 : 1.0);
+
+      // Random Object Morph
+      if (symId === 'randomobject') {
+        rig.hips.visible = false;
+        rig.objSlot.visible = true;
+        rig.objSlot.rotation.y = rig.propYaw;
+        rig.objSlot.rotation.z = speed > 0.2 ? Math.sin(t * 14) * 0.1 : 0;
+        rig.objSlot.position.y = speed > 0.2 ? Math.abs(Math.sin(t * 10)) * 0.14 : 0;
+        rig.animPivot.scale.set(sx, sy, sz);
+        return;
+      }
+      rig.hips.visible = true;
+      rig.objSlot.visible = false;
+      resetAnimPose(rig);
+
+      // My Good Side (横ならOK — Update 1.6.0)
+      if (symId === 'mygoodside') {
+        if (flags.bursting) {
+          sx *= 2.45 + Math.sin(t * 12) * 0.25;
+        } else {
+          const thin = Math.max(0.14, 1.0 - (gauge / 100) * 0.86);
+          sx *= thin;
+        }
+      } else if (symId === 'randomsize') {
+        const s = flags.bigTarget ? 1.85 : 0.44;
+        sx = sy = sz = s;
+      }
+      rig.animPivot.scale.set(sx, sy, sz);
+
+      // Big Butt
+      if (symId === 'bigbutt') {
+        rig.buttL.visible = rig.buttR.visible = true;
+        const bs = 1.0 + (gauge / 100) * 1.9 + (flags.bursting ? 0.8 : 0) + Math.sin(t * 9) * 0.12;
+        rig.buttL.scale.setScalar(bs); rig.buttR.scale.setScalar(bs);
+      }
+
+      // Human Lightbulb (Update 1.3.0)
+      if (symId === 'humanlightbulb') {
+        const glow = flags.bursting ? 1.0 : Math.max(0, (gauge - 40) / 60);
+        if (glow > 0.02) {
+          rig.suitMat.emissive.setHex(0xffd266);
+          rig.suitMat.emissiveIntensity = glow * 1.6;
+          rig.bulbLight.intensity = glow * 3.8;
+        }
+        if (flags.bursting) {
+          rig.armL.sh.rotation.z = -2.85; rig.armR.sh.rotation.z = 2.85;
+          rig.head.rotation.x = -0.35;
+          return;
+        }
+        if (flags.relieving) {
+          rig.hips.rotation.y = Math.sin(t * 28) * 0.28;
+          rig.spine.rotation.z = Math.cos(t * 24) * 0.22;
+          return;
+        }
+      }
+
+      // Salute (Roll Call — F key)
+      if (flags.saluting) {
+        rig.armR.sh.rotation.set(-2.2, 0, 0.3); rig.armR.el.rotation.x = -0.9;
+        return;
+      }
+
+      // Active Symptom Motions
+      const showSym = flags.bursting || flags.relieving || flags.forceLab;
+      if (showSym && symId === 'moonwalk') {
+        const cyc = t * 5.4;
+        const ph = ((cyc % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const half = ph < Math.PI;
+        const u = half ? ph / Math.PI : (ph - Math.PI) / Math.PI;
+        const pop = half ? rig.legL : rig.legR;
+        const slide = half ? rig.legR : rig.legL;
+        pop.hip.rotation.x = -0.35 + u * 0.12; pop.knee.rotation.x = 0.72;
+        pop.ankle.rotation.x = 0.68; pop.toe.rotation.x = -0.68;
+        slide.hip.rotation.x = -0.2 + u * 0.62; slide.knee.rotation.x = 0.14;
+        slide.ankle.rotation.x = -0.14 - u * 0.24; slide.toe.rotation.x = 0;
+        rig.hips.position.y = 0.89 + Math.sin(u * Math.PI) * 0.035;
+        rig.armL.sh.rotation.set(-0.55, 0, -0.35); rig.armL.el.rotation.x = -1.2;
+        rig.armR.sh.rotation.set(Math.sin(cyc) * 0.35, 0, 0.2);
+        if (posRef && Math.random() < 0.2) spawnParticle(posRef.x, 0.08, posRef.z, 0xd9cbb0, 0.32, 0.25);
+        return;
+      }
+      if (showSym && symId === 'breakdance') {
+        const lp = t % 6.0;
+        if (lp < 1.6) {
+          const b = t * 9;
+          rig.hips.position.y = 0.8 + Math.abs(Math.sin(b)) * 0.08;
+          rig.legL.hip.rotation.x = Math.sin(b) * 0.55; rig.legR.hip.rotation.x = -Math.sin(b) * 0.55;
+        } else if (lp < 4.4) {
+          rig.hips.position.y = 0.92;
+          rig.animPivot.rotation.z = Math.PI - 0.15;
+          rig.animPivot.rotation.y = t * 8.2; // Inside animPivot — rootGroup.rotation.y untouched!
+          rig.legL.hip.rotation.z = -0.75; rig.legR.hip.rotation.z = 0.75;
+          rig.armL.sh.rotation.z = -1.2; rig.armR.sh.rotation.z = 1.2;
+        } else {
+          rig.hips.position.y = 0.48; rig.animPivot.rotation.z = 1.15;
+          rig.legL.hip.rotation.x = -0.9; rig.legL.knee.rotation.x = 1.3;
+        }
+        return;
+      }
+      if (showSym && symId === 'dance') {
+        const b = t * 7.8;
+        rig.hips.position.y = 0.88 + Math.abs(Math.sin(b)) * 0.09;
+        rig.hips.rotation.z = Math.sin(b * 0.5) * 0.16;
+        rig.armL.sh.rotation.set(-1.3, 0, -0.5 + Math.sin(b) * 0.5);
+        rig.armR.sh.rotation.set(-1.3, 0, 0.5 - Math.sin(b) * 0.5);
+        rig.legL.hip.rotation.x = Math.sin(b) * 0.55;
+        rig.legR.hip.rotation.x = -Math.sin(b) * 0.55;
+        return;
+      }
+      if (showSym && symId === 'fart') {
+        rig.hips.position.set(Math.sin(t * 48) * 0.07, 0.62, 0);
+        rig.spine.rotation.x = 0.55;
+        rig.legL.hip.rotation.x = -0.78; rig.legL.knee.rotation.x = 1.25;
+        rig.legR.hip.rotation.x = -0.78; rig.legR.knee.rotation.x = 1.25;
+        rig.armR.sh.rotation.set(-1.4, 0, 0.35 + Math.sin(t * 14) * 0.45);
+        if (posRef && Math.random() < 0.3) spawnParticle(posRef.x, 0.55, posRef.z, 0x76c93b, 0.8, 0.65);
+        return;
+      }
+      if (showSym && symId === 'drunk') {
+        rig.bottle.visible = true;
+        if (flags.bursting) {
+          rig.hips.position.y = 0.42;
+          rig.spine.rotation.x = 1.38;
+          rig.armL.sh.rotation.x = -1.4 + Math.sin(t * 7) * 0.35;
+          rig.armR.sh.rotation.x = -1.4 - Math.sin(t * 7) * 0.35;
+          rig.legL.hip.rotation.x = -0.65 - Math.sin(t * 7) * 0.35;
+          rig.legR.hip.rotation.x = -0.65 + Math.sin(t * 7) * 0.35;
+        } else {
+          const w = t * 2.8;
+          rig.hips.rotation.z = Math.sin(w) * 0.25;
+          rig.spine.rotation.z = Math.sin(w - 0.5) * 0.2;
+          rig.head.rotation.z = Math.sin(w - 1.1) * 0.3;
+          rig.armR.sh.rotation.set(-1.1, 0, 0.45);
+        }
+        return;
+      }
+      if (showSym && symId === 'beatbox') {
+        const b = t * 12.5;
+        rig.head.rotation.x = Math.abs(Math.sin(b)) * 0.45;
+        rig.hips.position.y = 0.88 + Math.abs(Math.cos(b)) * 0.06;
+        rig.armR.sh.rotation.set(-1.45, 0, -0.35); rig.armR.el.rotation.x = -1.45;
+        rig.armL.sh.rotation.set(-0.5, 0, -0.3 + Math.sin(b * 0.5) * 0.35);
+        if (posRef && Math.random() < 0.22) spawnParticle(posRef.x, 1.48, posRef.z, 0x38bdf8, 0.25, 0.45);
+        return;
+      }
+      if (showSym && symId === 'sneeze') {
+        const ph = t % 2.2;
+        if (ph < 1.2) {
+          rig.head.rotation.x = -0.55 * (ph / 1.2);
+          rig.spine.rotation.x = -0.25 * (ph / 1.2);
+          rig.armL.sh.rotation.set(-0.8, 0, -0.6); rig.armR.sh.rotation.set(-0.8, 0, 0.6);
+        } else if (ph < 1.6) {
+          rig.spine.rotation.x = 0.9; rig.head.rotation.x = 0.65;
+          rig.hips.position.y = 0.8;
+          if (posRef && Math.random() < 0.5) spawnParticle(posRef.x, 1.32, posRef.z, 0xe0f2fe, 0.4, 0.5);
+        }
+        return;
+      }
+      if (showSym && symId === 'clapping') {
+        if (flags.bursting) {
+          rig.hips.position.y = 0.42;
+          rig.spine.rotation.x = 0.4;
+          rig.legL.hip.rotation.x = -1.35; rig.legR.hip.rotation.x = -1.35;
+        }
+        const cl = Math.sin(t * 22);
+        rig.armL.sh.rotation.set(-1.35, 0.35 + cl * 0.25, -0.2); rig.armL.el.rotation.x = -0.65;
+        rig.armR.sh.rotation.set(-1.35, -0.35 - cl * 0.25, 0.2); rig.armR.el.rotation.x = -0.65;
+        return;
+      }
+
+      // Standard Walk / Idle Cycle
+      if (speed > 0.25) {
+        const w = t * (speed > 5 ? 11.5 : 7.8);
+        const amp = speed > 5 ? 0.62 : 0.42;
+        rig.legL.hip.rotation.x = Math.sin(w) * amp;
+        rig.legL.knee.rotation.x = Math.max(0, -Math.sin(w) * 0.55);
+        rig.legR.hip.rotation.x = -Math.sin(w) * amp;
+        rig.legR.knee.rotation.x = Math.max(0, Math.sin(w) * 0.55);
+        rig.armL.sh.rotation.x = -Math.sin(w) * (amp * 0.8);
+        rig.armR.sh.rotation.x = Math.sin(w) * (amp * 0.8);
+        rig.hips.position.y = 0.92 + Math.abs(Math.sin(w)) * 0.04;
+      } else {
+        rig.hips.position.y = 0.94 + Math.sin(t * 2.2) * 0.014;
+        rig.spine.rotation.x = Math.sin(t * 2.2) * 0.018;
+      }
+    }
+
+    // =========================================================================
+    // 6. AUTHORITATIVE P2P NETWORK v3 (BroadcastChannel + Manual WebRTC SDP)
+    //    FIXES the P2P "auto-drunk" symptom bug via round_init/round_ack epoch!
+    // =========================================================================
+    function genCode(len = 6) {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let out = '';
+      for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return out;
+    }
+
+    class P2PNetwork {
+      constructor() {
+        this.peerId = 'P-' + genCode(4);
+        this.name = 'Agent-' + this.peerId.slice(2);
+        this.roomCode = genCode(6);
+        this.isHost = true;
+        this.bc = null;
+        this.pc = null;
+        this.dc = null;
+        this.peers = new Map(); // id -> { name, role, x, z, yaw, symId, assignedSymptom, recvSymptom, rtt, lastSeen, rig }
+        this.epoch = 0;
+        this.invalidCount = 0;
+        this.rtt = 0;
+        this.onRoundInit = null;
+        this.onChat = null;
+        this.openRoom(this.roomCode, true);
+        setInterval(() => this._heartbeat(), 2000);
+      }
+      _heartbeat() {
+        const now = Date.now();
+        this.peers.forEach((p, id) => {
+          if (now - p.lastSeen > 10000) {
+            if (p.rig) remoteGroup.remove(p.rig.rootGroup);
+            this.peers.delete(id);
+          }
+        });
+        if (this.peers.size > 0) this.send({ type: 'ping', from: this.peerId, ts: now });
+        this.updateUI();
+      }
+      openRoom(code, asHost = true) {
+        this.roomCode = (code || genCode(6)).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || genCode(6);
+        this.isHost = asHost;
+        if (this.bc) { try { this.bc.close(); } catch (e) {} this.bc = null; }
+        this.peers.forEach(p => { if (p.rig) remoteGroup.remove(p.rig.rootGroup); });
+        this.peers.clear();
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            this.bc = new BroadcastChannel('outlier_p2p_' + this.roomCode);
+            this.bc.onmessage = (ev) => this._handleMsg(ev.data);
+            this.send({ type: 'hello', from: this.peerId, name: this.name, isHost: this.isHost });
+          }
+        } catch (e) {}
+        this.updateUI();
+      }
+      send(obj) {
+        try {
+          if (this.bc) this.bc.postMessage(obj);
+          if (this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify(obj));
+        } catch (e) {}
+      }
+      broadcastRoundInit(assignments, mode, mapId, opts) {
+        this.epoch++;
+        Object.keys(assignments).forEach(pid => {
+          const sid = assignments[pid];
+          if (sid !== 'none' && !isValidSymptomId(sid)) this.invalidCount++;
+          const p = this.peers.get(pid);
+          if (p) { p.assignedSymptom = sid; p.recvSymptom = 'pending'; }
+        });
+        this.send({ type: 'round_init', from: this.peerId, epoch: this.epoch, assignments, mode, mapId, opts });
+        this.updateUI();
+      }
+      _ensurePeer(id, name = null) {
+        if (!id || id === this.peerId) return null;
+        let p = this.peers.get(id);
+        if (!p) {
+          p = { name: name || ('Peer-' + id.slice(-4)), role: 'crew', x: 0, z: 4, yaw: 0, symId: 'none', assignedSymptom: 'none', recvSymptom: 'none', rtt: 0, lastSeen: Date.now(), rig: null };
+          this.peers.set(id, p);
+        }
+        if (name) p.name = name;
+        p.lastSeen = Date.now();
+        return p;
+      }
+      _handleMsg(m) {
+        if (!m || typeof m !== 'object' || m.from === this.peerId) return;
+        if (m.type === 'hello') {
+          this._ensurePeer(m.from, m.name);
+          this.send({ type: 'welcome', from: this.peerId, name: this.name, isHost: this.isHost });
+          this.updateUI();
+        } else if (m.type === 'welcome') {
+          this._ensurePeer(m.from, m.name);
+          this.updateUI();
+        } else if (m.type === 'ping') {
+          this.send({ type: 'pong', from: this.peerId, to: m.from, ts: m.ts });
+        } else if (m.type === 'pong' && m.to === this.peerId) {
+          this.rtt = Math.max(0, Date.now() - m.ts);
+          this.updateUI();
+        } else if (m.type === 'chat' && this.onChat) {
+          this.onChat(m.name || 'Peer', String(m.text || '').slice(0, 120));
+        } else if (m.type === 'round_init') {
+          if (m.epoch <= this.epoch) return;
+          this.epoch = m.epoch;
+          const assigned = m.assignments ? m.assignments[this.peerId] : undefined;
+          if (assigned && assigned !== 'none' && !isValidSymptomId(assigned)) {
+            this.invalidCount++;
+          } else if (this.onRoundInit) {
+            this.onRoundInit(m);
+          }
+          this.send({ type: 'round_ack', from: this.peerId, epoch: this.epoch, symId: assigned || 'none' });
+          this.updateUI();
+        } else if (m.type === 'round_ack') {
+          const p = this._ensurePeer(m.from);
+          if (p) { p.recvSymptom = m.symId || 'none'; }
+          this.updateUI();
+        } else if (m.type === 'state') {
+          const p = this._ensurePeer(m.from, m.name);
+          if (p) {
+            // Strictly update REMOTE peer state only — NEVER overwrite local mySymptomId!
+            p.x = Number(m.x) || 0;
+            p.z = Number(m.z) || 0;
+            p.yaw = Number(m.yaw) || 0;
+            p.role = m.role === 'overseer' ? 'overseer' : 'crew';
+            if (m.symId === 'none' || isValidSymptomId(m.symId)) p.symId = m.symId;
+          }
+        }
+      }
+      _bindDC(dc) {
+        this.dc = dc;
+        dc.onopen = () => {
+          toast('WebRTC P2P 直接接続が確立しました！', 'emerald');
+          this.send({ type: 'hello', from: this.peerId, name: this.name, isHost: this.isHost });
+          this.updateUI();
+        };
+        dc.onmessage = (ev) => {
+          try { this._handleMsg(JSON.parse(ev.data)); } catch (e) {}
+        };
+        dc.onclose = () => { this.updateUI(); };
+      }
+      _waitICE(pc) {
+        return new Promise((resolve) => {
+          if (pc.iceGatheringState === 'complete') { resolve(); return; }
+          const done = () => { pc.removeEventListener('icegatheringstatechange', chk); resolve(); };
+          const chk = () => { if (pc.iceGatheringState === 'complete') done(); };
+          pc.addEventListener('icegatheringstatechange', chk);
+          setTimeout(done, 1800);
+        });
+      }
+      async createOffer() {
+        if (this.pc) { try { this.pc.close(); } catch (e) {} }
+        this.isHost = true;
+        this.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+        const dc = this.pc.createDataChannel('outlier');
+        this._bindDC(dc);
+        const offer = await this.pc.createOffer();
+        await this.pc.setLocalDescription(offer);
+        await this._waitICE(this.pc);
+        return btoa(JSON.stringify(this.pc.localDescription));
+      }
+      async acceptOffer(encoded) {
+        if (!encoded || !encoded.trim()) throw new Error('Offerコードが空です');
+        if (this.pc) { try { this.pc.close(); } catch (e) {} }
+        this.isHost = false;
+        this.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+        this.pc.ondatachannel = (ev) => this._bindDC(ev.channel);
+        const desc = JSON.parse(atob(encoded.trim()));
+        await this.pc.setRemoteDescription(new RTCSessionDescription(desc));
+        const ans = await this.pc.createAnswer();
+        await this.pc.setLocalDescription(ans);
+        await this._waitICE(this.pc);
+        return btoa(JSON.stringify(this.pc.localDescription));
+      }
+      async applyAnswer(encoded) {
+        if (!this.pc) throw new Error('先にOfferを生成してください');
+        const desc = JSON.parse(atob(encoded.trim()));
+        await this.pc.setRemoteDescription(new RTCSessionDescription(desc));
+      }
+      updateUI() {
+        const totalP = 1 + this.peers.size;
+        const tEl = document.getElementById('p2p-transport');
+        if (tEl) tEl.textContent = (this.dc && this.dc.readyState === 'open') ? 'WEBRTC' : (this.isHost ? 'HOST' : 'GUEST');
+        const pEl = document.getElementById('p2p-peers'); if (pEl) pEl.textContent = `${totalP}P`;
+        const rEl = document.getElementById('p2p-rtt'); if (rEl) rEl.textContent = `${this.rtt}ms`;
+        const lpEl = document.getElementById('lobby-player-count'); if (lpEl) lpEl.textContent = String(totalP);
+        const rcEl = document.getElementById('lobby-room-code'); if (rcEl) rcEl.textContent = save.streamer ? 'HIDDEN' : this.roomCode;
+        const drEl = document.getElementById('diag-role'); if (drEl) drEl.textContent = this.isHost ? 'HOST' : 'GUEST';
+        const dpEl = document.getElementById('diag-peerid'); if (dpEl) dpEl.textContent = this.peerId;
+        const deEl = document.getElementById('diag-epoch'); if (deEl) deEl.textContent = String(this.epoch);
+        const diEl = document.getElementById('diag-invalid'); if (diEl) diEl.textContent = String(this.invalidCount);
+      }
+    }
+    const net = new P2PNetwork();
+
+    // =========================================================================
+    // 7. POOLED PARTICLES & EXPANDED 9-MAP BUILDER WITH COLLISIONWORLD
+    // =========================================================================
+    const MAX_PARTICLES = 200;
+    const pPos = new Float32Array(MAX_PARTICLES * 3);
+    const pCol = new Float32Array(MAX_PARTICLES * 3);
+    const pVel = new Float32Array(MAX_PARTICLES * 3);
+    const pLife = new Float32Array(MAX_PARTICLES);
+    for (let i = 0; i < MAX_PARTICLES; i++) pPos[i * 3 + 1] = -999;
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+    const pMat = new THREE.PointsMaterial({ size: 0.34, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false });
+    const pPoints = new THREE.Points(pGeo, pMat);
+    pPoints.frustumCulled = false;
+    fxGroup.add(pPoints);
+    let pCursor = 0;
+
+    function spawnParticle(x, y, z, color, size = 0.35, life = 0.7) {
+      const i = pCursor; pCursor = (pCursor + 1) % MAX_PARTICLES;
+      const i3 = i * 3;
+      pPos[i3] = x; pPos[i3 + 1] = y; pPos[i3 + 2] = z;
+      pVel[i3] = (Math.random() - 0.5) * 2;
+      pVel[i3 + 1] = 0.8 + Math.random() * 1.4;
+      pVel[i3 + 2] = (Math.random() - 0.5) * 2;
+      _color.setHex(color);
+      pCol[i3] = _color.r; pCol[i3 + 1] = _color.g; pCol[i3 + 2] = _color.b;
+      pLife[i] = life;
+    }
+
+    let MAP_HALF = 48;
+    const interactables = [];
+    const animMapProps = [];
+
+    function addInstanced(geo, mat, matrices, castShadow = false, receiveShadow = false, colors = null) {
+      if (!matrices.length) return null;
+      const im = new THREE.InstancedMesh(geo, mat, matrices.length);
+      for (let i = 0; i < matrices.length; i++) {
+        im.setMatrixAt(i, matrices[i]);
+        if (colors) im.setColorAt(i, colors[i]);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (colors && im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.castShadow = castShadow && save.gfx !== 'low';
+      im.receiveShadow = receiveShadow;
+      mapGroup.add(im);
+      return im;
+    }
+    function mkMat4(x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+      _euler.set(rx, ry, rz); _quat.setFromEuler(_euler);
+      _v1.set(x, y, z); _scale.set(sx, sy, sz);
+      return new THREE.Matrix4().compose(_v1, _quat, _scale);
+    }
+
+    function buildMap(mapId) {
+      while (mapGroup.children.length) {
+        const ch = mapGroup.children[0];
+        mapGroup.remove(ch);
+        if (ch.isInstancedMesh && ch.dispose) ch.dispose();
+      }
+      world.clear();
+      interactables.length = 0;
+      animMapProps.length = 0;
+
+      const cfg = MAPS[mapId] || MAPS.backrooms;
+      MAP_HALF = cfg.half;
+      camera.far = cfg.far || 120; camera.updateProjectionMatrix();
+      scene.background = new THREE.Color(cfg.fog);
+      scene.fog = new THREE.FogExp2(cfg.fog, cfg.fogD);
+
+      const hemi = new THREE.HemisphereLight(cfg.amb, 0x1a1815, 0.94); mapGroup.add(hemi);
+      const sun = new THREE.DirectionalLight(cfg.lightCol, 0.9);
+      sun.position.set(22, 34, 18);
+      sun.castShadow = save.gfx !== 'low';
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.camera.left = -MAP_HALF; sun.shadow.camera.right = MAP_HALF;
+      sun.shadow.camera.top = MAP_HALF; sun.shadow.camera.bottom = -MAP_HALF;
+      mapGroup.add(sun);
+
+      const floorStyle = cfg.style === 'playroom' ? 'foam' : (cfg.style === 'hotel' || cfg.style === 'mall' || cfg.style === 'school' ? 'marble' : 'carpet');
+      const flPBR = createPBRPair(cfg.floor, floorStyle, 128);
+      flPBR.map.repeat.set(MAP_HALF * 0.45, MAP_HALF * 0.45);
+      const floor = new THREE.Mesh(
+        getGeo('flPlane', () => new THREE.PlaneGeometry(1, 1)),
+        new THREE.MeshStandardMaterial({ map: flPBR.map, roughness: cfg.style === 'mall' || cfg.style === 'hotel' ? 0.28 : 0.85 })
+      );
+      floor.scale.set(MAP_HALF * 2, MAP_HALF * 2, 1);
+      floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; mapGroup.add(floor);
+
+      const wlPBR = createPBRPair(cfg.wall, cfg.style === 'hotel' ? 'hotel' : 'wallpaper', 128);
+      const wallMat = new THREE.MeshStandardMaterial({ map: wlPBR.map, roughness: 0.82 });
+      const boxGeo = getGeo('unitBox', () => new THREE.BoxGeometry(1, 1, 1));
+      const cylGeo = getGeo('unitCyl', () => new THREE.CylinderGeometry(1, 1, 1, 10));
+      const coneGeo = getGeo('unitCone', () => new THREE.ConeGeometry(1, 1, 10));
+      const sphGeo = getGeo('unitSph', () => new THREE.SphereGeometry(1, 8, 8));
+
+      const wallMats = [];
+      const addWall = (x, z, w, d, h = 4.6, col = true) => {
+        wallMats.push(mkMat4(x, h * 0.5, z, 0, 0, 0, w, h, d));
+        if (col) world.addSolidBox(x, z, w, d, 0, h, true, false);
+      };
+
+      // Perimeter Enclosure
+      addWall(0, -MAP_HALF, MAP_HALF * 2, 1.2, 4.8);
+      addWall(0, MAP_HALF, MAP_HALF * 2, 1.2, 4.8);
+      addWall(-MAP_HALF, 0, 1.2, MAP_HALF * 2, 4.8);
+      addWall(MAP_HALF, 0, 1.2, MAP_HALF * 2, 4.8);
+
+      // Ceiling & Instanced Fluorescent/Light Panels (indoors)
+      if (cfg.style !== 'park' && cfg.style !== 'meadow') {
+        const ceil = new THREE.Mesh(
+          getGeo('flPlane', () => new THREE.PlaneGeometry(1, 1)),
+          new THREE.MeshStandardMaterial({ color: cfg.ceil, roughness: 0.95 })
+        );
+        ceil.scale.set(MAP_HALF * 2, MAP_HALF * 2, 1);
+        ceil.rotation.x = Math.PI / 2; ceil.position.y = 4.8; mapGroup.add(ceil);
+
+        const lightMats = [];
+        for (let gx = -MAP_HALF + 8; gx <= MAP_HALF - 8; gx += 14) {
+          for (let gz = -MAP_HALF + 8; gz <= MAP_HALF - 8; gz += 14) {
+            lightMats.push(mkMat4(gx, 4.74, gz, Math.PI / 2, 0, 0, 2.6, 0.6, 1));
+          }
+        }
+        addInstanced(getGeo('flPlane', () => new THREE.PlaneGeometry(1, 1)), new THREE.MeshBasicMaterial({ color: cfg.lightCol }), lightMats);
+      }
+
+      // ---- UNIQUE ARCHITECTURE & PROPS FOR ALL 9 MAPS ----
+      if (mapId === 'lobby') {
+        // Giant Christmas Tree + Star
+        const tree = new THREE.Group(); tree.position.set(-7, 0, -7);
+        const tr = new THREE.Mesh(cylGeo, getMat('wood', () => new THREE.MeshStandardMaterial({ color: 0x54341c })));
+        tr.scale.set(0.32, 1.2, 0.32); tr.position.y = 0.6; tree.add(tr);
+        for (let i = 0; i < 3; i++) {
+          const c = new THREE.Mesh(coneGeo, getMat('pine', () => new THREE.MeshStandardMaterial({ color: 0x165b33, roughness: 0.85 })));
+          c.scale.set(2.1 - i * 0.45, 2.1, 2.1 - i * 0.45); c.position.y = 1.9 + i * 1.25; tree.add(c);
+        }
+        const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.4), getMat('goldGlow', () => new THREE.MeshBasicMaterial({ color: 0xffe066 })));
+        star.position.y = 5.4; tree.add(star);
+        mapGroup.add(tree);
+        world.addSolidCylinder(-7, -7, 1.6, 0, 5.2, true, false);
+
+        // Walkable Raised Red Inspector Pedestal
+        const ped = new THREE.Mesh(cylGeo, getMat('redPed', () => new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x550000, emissiveIntensity: 0.4 })));
+        ped.scale.set(3.2, 0.36, 3.2); ped.position.set(8, 0.18, -7); mapGroup.add(ped);
+        world.addSolidCylinder(8, -7, 3.2, 0, 0.36, false, true);
+
+        // Vending Machine (Interactable E)
+        const vend = buildRandomObject('vending'); vend.position.set(-14, 0, 4); mapGroup.add(vend);
+        world.addSolidBox(-14, 4, 1.2, 0.9, 0, 2.0, true, false);
+        interactables.push({ x: -14, z: 4, label: '自販機で冷却ドリンクを飲む', action: () => { audio.sodaHiss(); toast('冷却完了！落ち着きました', 'emerald'); } });
+
+        // Waiting Sofas & Columns
+        const propMats = [];
+        [[-16,-16],[16,-16],[-16,16],[16,16]].forEach(([px,pz]) => { addWall(px, pz, 2.4, 2.4, 4.8); });
+        for (let i = 0; i < 6; i++) {
+          const sx = -10 + i * 4, sz = 14;
+          propMats.push(mkMat4(sx, 0.45, sz, 0, 0, 0, 2.2, 0.9, 1.1));
+          world.addSolidBox(sx, sz, 2.2, 1.1, 0, 0.9, false, false);
+        }
+        addInstanced(boxGeo, getMat('sofaM', () => new THREE.MeshStandardMaterial({ color: 0x5c3422, roughness: 0.8 })), propMats, true, true);
+      } else if (mapId === 'backrooms') {
+        for (let gx = -32; gx <= 32; gx += 16) {
+          for (let gz = -32; gz <= 32; gz += 16) {
+            if (Math.abs(gx) < 8 && Math.abs(gz) < 12) continue;
+            if ((gx + gz) % 32 === 0) addWall(gx, gz - 4, 11, 0.8, 4.6);
+            else addWall(gx + 4, gz, 0.8, 11, 4.6);
+          }
+        }
+        const boxMats = [];
+        for (let i = 0; i < 18; i++) {
+          const bx = -38 + ((i * 19) % 76), bz = -36 + ((i * 23) % 72);
+          if (Math.hypot(bx, bz - 7) < 5) continue;
+          boxMats.push(mkMat4(bx, 0.55, bz, 0, i * 0.4, 0, 1.1, 1.1, 1.1));
+          world.addSolidOBB(bx, bz, 1.1, 1.1, i * 0.4, 0, 1.1, true, false);
+        }
+        addInstanced(boxGeo, getMat('crateM', () => new THREE.MeshStandardMaterial({ map: cardboardPBR.map, roughness: 0.9 })), boxMats, true, true);
+      } else if (mapId === 'hotel') {
+        addWall(-16, -14, 18, 1.0, 4.8); addWall(16, -14, 18, 1.0, 4.8);
+        addWall(-16, 14, 18, 1.0, 4.8);  addWall(16, 14, 18, 1.0, 4.8);
+        const runner = new THREE.Mesh(getGeo('flPlane', () => new THREE.PlaneGeometry(1, 1)), getMat('redRunner', () => new THREE.MeshStandardMaterial({ color: 0x6b151a, roughness: 0.85 })));
+        runner.scale.set(5, MAP_HALF * 1.9, 1); runner.rotation.x = -Math.PI / 2; runner.position.y = 0.02; mapGroup.add(runner);
+        const chand = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.18, 8, 18), getMat('goldGlow', () => new THREE.MeshBasicMaterial({ color: 0xffd27d })));
+        chand.rotation.x = Math.PI / 2; chand.position.set(0, 4.1, 0); mapGroup.add(chand);
+        const hotelItems = ['piano','bust','armchair','typewriter','tablelamp'];
+        hotelItems.forEach((oid, idx) => {
+          const ox = -18 + idx * 9, oz = -10;
+          const p = buildRandomObject(oid); p.position.set(ox, 0, oz); mapGroup.add(p);
+          world.addSolidBox(ox, oz, 1.6, 1.6, 0, 1.5, true, false);
+        });
+      } else if (mapId === 'mall') {
+        const rim = new THREE.Mesh(cylGeo, getMat('stone', () => new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.5 })));
+        rim.scale.set(5.2, 0.65, 5.2); rim.position.y = 0.325; mapGroup.add(rim);
+        const water = new THREE.Mesh(cylGeo, getMat('water', () => new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.4 })));
+        water.scale.set(4.5, 0.72, 4.5); water.position.y = 0.36; mapGroup.add(water);
+        world.addSolidCylinder(0, 0, 5.2, 0, 0.85, false, false);
+        const seatMats = [];
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const bx = Math.cos(a) * 14, bz = Math.sin(a) * 14;
+          seatMats.push(mkMat4(bx, 0.4, bz, 0, -a, 0, 1.0, 0.8, 3.2));
+          world.addSolidOBB(bx, bz, 1.0, 3.2, -a, 0, 0.8, false, false);
+        }
+        addInstanced(boxGeo, getMat('mallBench', () => new THREE.MeshStandardMaterial({ color: 0x475569 })), seatMats, true, true);
+        [-32, 32].forEach(sx => {
+          [-24, 0, 24].forEach(sz => addWall(sx, sz, 10, 1.2, 4.8));
+        });
+      } else if (mapId === 'park') {
+        const pond = new THREE.Mesh(cylGeo, getMat('pondM', () => new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.18, metalness: 0.3 })));
+        pond.scale.set(11, 0.08, 11); pond.position.y = 0.04; mapGroup.add(pond);
+        // Walkable Bridge over Pond
+        const bridge = new THREE.Mesh(boxGeo, getMat('wood', () => new THREE.MeshStandardMaterial({ color: 0x6d4c3d, roughness: 0.85 })));
+        bridge.scale.set(4.2, 0.35, 25); bridge.position.set(0, 0.18, 0); mapGroup.add(bridge);
+        world.addSolidBox(0, 0, 4.2, 25, 0, 0.36, false, true);
+        // Pond rims left/right so you walk on bridge, not water (fixed arg count!)
+        world.addSolidBox(-7, 0, 8, 14, 0, 1.2, false, false);
+        world.addSolidBox(7, 0, 8, 14, 0, 1.2, false, false);
+        const trkMats = [], canMats = [];
+        for (let i = 0; i < 28; i++) {
+          const a = (i / 28) * Math.PI * 2;
+          const r = 22 + (i % 3) * 11;
+          const tx = Math.cos(a) * r, tz = Math.sin(a) * r;
+          trkMats.push(mkMat4(tx, 2.2, tz, 0, 0, 0, 0.5, 4.4, 0.5));
+          canMats.push(mkMat4(tx, 5.2, tz, 0, 0, 0, 2.8, 2.6, 2.8));
+          world.addSolidCylinder(tx, tz, 0.6, 0, 4.4, true, false);
+        }
+        addInstanced(cylGeo, getMat('bark', () => new THREE.MeshStandardMaterial({ color: 0x4e342e })), trkMats, true, false);
+        addInstanced(sphGeo, getMat('leaf', () => new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.85 })), canMats, false, false);
+      } else if (mapId === 'airport') {
+        for (let i = -2; i <= 2; i++) {
+          addWall(i * 18, -22, 6.5, 2.4, 1.2);
+        }
+        const car = new THREE.Mesh(new THREE.TorusGeometry(6.5, 1.2, 8, 24), getMat('belt', () => new THREE.MeshStandardMaterial({ color: 0x1e293b })));
+        car.rotation.x = Math.PI / 2; car.position.set(0, 0.6, 16); mapGroup.add(car);
+        world.addSolidCylinder(0, 16, 7.6, 0, 1.1, false, false);
+        const rLights = [];
+        for (let x = -48; x <= 48; x += 8) rLights.push(mkMat4(x, 0.25, -48, 0, 0, 0, 0.4, 0.4, 0.4));
+        addInstanced(sphGeo, getMat('cyanGlow', () => new THREE.MeshBasicMaterial({ color: 0x38bdf8 })), rLights);
+      } else if (mapId === 'school') {
+        addWall(-20, -10, 28, 0.9, 4.6); addWall(20, -10, 28, 0.9, 4.6);
+        const chalk = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ map: createPBRPair('#1d3a2c', 'chalkboard', 256).map }));
+        chalk.scale.set(6.5, 2.4, 0.2); chalk.position.set(-20, 2.1, -10.6); mapGroup.add(chalk);
+        const deskMats = [];
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+          const dx = -30 + c * 5.2, dz = -20 - r * 5.5;
+          deskMats.push(mkMat4(dx, 0.48, dz, 0, 0, 0, 1.3, 0.9, 0.85));
+          world.addSolidBox(dx, dz, 1.3, 0.85, 0, 0.9, false, false);
+        }
+        addInstanced(boxGeo, getMat('deskWood', () => new THREE.MeshStandardMaterial({ color: 0xa17a4e })), deskMats, true, true);
+      } else if (mapId === 'meadow') {
+        addWall(0, -24, 14, 10, 7.5);
+        const tower = new THREE.Mesh(cylGeo, getMat('wood', () => new THREE.MeshStandardMaterial({ color: 0x7c5c43 })));
+        tower.scale.set(2.2, 12, 2.2); tower.position.set(24, 6, -12); mapGroup.add(tower);
+        world.addSolidCylinder(24, -12, 2.4, 0, 12, true, false);
+        const bladeGrp = new THREE.Group(); bladeGrp.position.set(24, 10.5, -9.6);
+        for (let i = 0; i < 4; i++) {
+          const b = new THREE.Mesh(boxGeo, getMat('blade', () => new THREE.MeshStandardMaterial({ color: 0xfef3c7 })));
+          b.scale.set(0.7, 7.5, 0.15); b.rotation.z = (i * Math.PI) / 2; bladeGrp.add(b);
+        }
+        mapGroup.add(bladeGrp);
+        animMapProps.push({ obj: bladeGrp, rotZ: 0.9 });
+        const hayMats = [];
+        for (let i = 0; i < 16; i++) {
+          const hx = -36 + ((i * 13) % 72), hz = -10 + ((i * 17) % 44);
+          hayMats.push(mkMat4(hx, 0.8, hz, Math.PI / 2, i, 0, 1.1, 1.5, 1.1));
+          world.addSolidCylinder(hx, hz, 1.1, 0, 1.5, false, false);
+        }
+        addInstanced(cylGeo, getMat('hay', () => new THREE.MeshStandardMaterial({ color: 0xd9b34c, roughness: 0.95 })), hayMats, true, true);
+        const gMats = [];
+        for (let i = 0; i < 120; i++) {
+          const gx = (Math.random() - 0.5) * 96, gz = (Math.random() - 0.5) * 96;
+          gMats.push(mkMat4(gx, 0.25, gz, 0, Math.random() * 3, 0, 0.35, 0.5, 0.35));
+        }
+        addInstanced(coneGeo, getMat('grass', () => new THREE.MeshStandardMaterial({ color: 0x4caf50 })), gMats);
+      } else if (mapId === 'playroom') {
+        const blockMats = [];
+        const bCols = [new THREE.Color(0xef4444), new THREE.Color(0x3b82f6), new THREE.Color(0xf59e0b), new THREE.Color(0x22c55e)];
+        const bColors = [];
+        for (let i = 0; i < 14; i++) {
+          const bx = -28 + ((i * 13) % 56), bz = -24 + ((i * 19) % 48);
+          if (Math.hypot(bx, bz - 7) < 6) continue;
+          blockMats.push(mkMat4(bx, 1.6, bz, 0, i * 0.3, 0, 3.2, 3.2, 3.2));
+          bColors.push(bCols[i % 4]);
+          world.addSolidOBB(bx, bz, 3.2, 3.2, i * 0.3, 0, 3.2, true, false);
+        }
+        addInstanced(boxGeo, new THREE.MeshStandardMaterial({ roughness: 0.55 }), blockMats, true, true, bColors);
+        const ballMats = [], ballColors = [];
+        for (let i = 0; i < 80; i++) {
+          ballMats.push(mkMat4((Math.random() - 0.5) * 10, 0.45, -16 + (Math.random() - 0.5) * 10, 0, 0, 0, 0.45, 0.45, 0.45));
+          ballColors.push(bCols[i % 4]);
+        }
+        addInstanced(sphGeo, new THREE.MeshStandardMaterial({ roughness: 0.3 }), ballMats, false, false, ballColors);
+      }
+
+      addInstanced(boxGeo, wallMat, wallMats, false, true);
+      if (world.debugGroup.visible) world.rebuildDebug();
+      renderer.shadowMap.needsUpdate = true;
+      audio.startAmb(mapId);
+    }
+
+    // =========================================================================
+    // 8. GAME STATE, VERIFIED 3RD-PERSON ROTATION MATH & MAIN LOOP
+    // =========================================================================
+    let screenState = 'title'; // title | lobby | lab | prep | playing | paused | results
+    let currentMode = 'normal';
+    let role = 'crew'; // crew | overseer
+    let camMode = 'tps_follow'; // tps_follow | tps_free | fps
+    let roundTimer = 150, prepTimer = 0;
+    let ammo = 6, maxAmmo = 6;
+    let ammoInfinite = false, ammoRechargeTime = 7.0, ammoRechargeTimer = 0, shootCooldown = 0;
+    let urge = 0, stamina = 100;
+    let relieving = false, bursting = false, burstTimer = 0, holdingIn = false, saluting = false;
+    let mySymptomId = 'none'; // STRICT: never defaults to 'drunk'!
+    let labObjIdx = 0;
+    let compareNPC = null;
+    let bigTarget = false;
+    let rlglGreen = true, rlglTimer = 4.5;
+
+    const player = { x: 0, z: 6, yaw: 0, pitch: 0, rig: null };
+    let camYaw = 0, camPitch = 0.22, camDist = 4.2;
+    let altHeld = false;
+    const actors = [];
+    const keys = {};
+    let dragging = false, lmx = 0, lmy = 0, pLock = false;
+    let recoil = 0, beatAccum = 0, beatStep = 0, lastStateSend = 0;
+    let stats = { hits: 0, misses: 0, relieves: 0 };
+
+    function toast(msg, col = 'amber') {
+      const box = document.getElementById('toast-container');
+      const d = document.createElement('div');
+      const bc = col === 'emerald' ? 'border-emerald-400/60 text-emerald-200' : col === 'red' ? 'border-[#ff4655]/60 text-red-200' : 'border-[#f5b841]/60 text-[#f5b841]';
+      d.className = `glass rounded-xl px-3.5 py-2 text-xs font-bold border ${bc} transition-opacity duration-300`;
+      d.textContent = msg; box.appendChild(d);
+      setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 300); }, 2500);
+    }
+
+    function copyText(txt) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        toast(`コピーしました: ${txt}`, 'emerald');
+      } catch (e) {
+        toast(`ルームコード: ${txt}`, 'amber');
+      }
+    }
+
+    function refreshRankUI() {
+      let rIdx = 0;
+      for (let i = 0; i < RANKS.length; i++) if (save.totalPts >= RANKS[i].pts) rIdx = i;
+      const cur = RANKS[rIdx], nxt = RANKS[Math.min(RANKS.length - 1, rIdx + 1)];
+      document.getElementById('title-rank-label').textContent = `RANK ${rIdx + 1}/15`;
+      document.getElementById('title-rank-name').textContent = cur.name;
+      document.getElementById('title-pts').textContent = `${save.pts.toLocaleString()} PTS`;
+      const pct = cur === nxt ? 100 : Math.min(100, ((save.totalPts - cur.pts) / (nxt.pts - cur.pts)) * 100);
+      document.getElementById('title-rank-bar').style.width = `${pct}%`;
+    }
+
+    function cycleCamera() {
+      if (camMode === 'tps_follow') camMode = 'tps_free';
+      else if (camMode === 'tps_free') camMode = 'fps';
+      else camMode = 'tps_follow';
+      const labels = { tps_follow: '3人称（追従）', tps_free: '3人称（自由回転）', fps: '1人称' };
+      document.getElementById('pill-camera-text').textContent = labels[camMode];
+      canvas.classList.toggle('fps-cursor', camMode === 'fps');
+      gunGroup.visible = (screenState === 'playing' && (role === 'overseer' || currentMode === 'battleroyale') && camMode === 'fps');
+      toast(`視点: ${labels[camMode]}`, 'amber');
+    }
+
+    function spawnEntities(count = 48, isLab = false) {
+      while (actorGroup.children.length) actorGroup.remove(actorGroup.children[0]);
+      actors.length = 0;
+      player.rig = createRig(role === 'overseer', role === 'overseer' ? save.hat : 'none');
+      player.rig.arrow.visible = isLab || screenState === 'lobby';
+      actorGroup.add(player.rig.rootGroup);
+      compareNPC = null;
+
+      if (isLab) {
+        compareNPC = createRig(false, 'none');
+        compareNPC.rootGroup.position.set(-2.3, 0, 0);
+        actorGroup.add(compareNPC.rootGroup);
+        setRigObject(player.rig, OBJECT_CATALOG[labObjIdx].id);
+        return;
+      }
+
+      for (let i = 0; i < count; i++) {
+        const isCarrier = i < 6;
+        const rig = createRig(false, 'none');
+        const ax = (Math.random() - 0.5) * (MAP_HALF * 1.45);
+        const az = (Math.random() - 0.5) * (MAP_HALF * 1.45);
+        rig.rootGroup.position.set(ax, 0, az);
+        actorGroup.add(rig.rootGroup);
+        const symId = isCarrier ? SYMPTOMS[i % SYMPTOMS.length].id : 'none';
+        if (symId === 'randomobject') setRigObject(rig, OBJECT_CATALOG[Math.floor(Math.random() * OBJECT_CATALOG.length)].id);
+        actors.push({
+          rig, alive: true, isCarrier,
+          x: ax, z: az, tx: ax, tz: az, yaw: Math.random() * Math.PI * 2,
+          wait: Math.random() * 2, speed: 2.3 + Math.random() * 0.7,
+          symId, phase: Math.random() * 10, burst: false, bigTarget: Math.random() > 0.5,
+        });
+      }
+    }
+
+    function showScreen(name) {
+      screenState = name;
+      ['screen-title','screen-lobby','screen-lab','screen-prep','screen-hud','screen-results'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById('crosshair').classList.add('hidden');
+      document.getElementById('pill-camera').classList.toggle('hidden', name === 'title');
+      document.getElementById('chat-box').classList.toggle('hidden', name === 'title' || name === 'results');
+      document.getElementById('danger-pulse').classList.remove('active');
+      gunGroup.visible = false;
+
+      if (name === 'title') document.getElementById('screen-title').classList.remove('hidden');
+      if (name === 'lobby') document.getElementById('screen-lobby').classList.remove('hidden');
+      if (name === 'lab') document.getElementById('screen-lab').classList.remove('hidden');
+      if (name === 'prep') document.getElementById('screen-prep').classList.remove('hidden');
+      if (name === 'results') document.getElementById('screen-results').classList.remove('hidden');
+      if (name === 'playing') {
+        document.getElementById('screen-hud').classList.remove('hidden');
+        const shooter = (role === 'overseer' || currentMode === 'battleroyale' || currentMode === 'overtheedge');
+        document.getElementById('crosshair').classList.toggle('hidden', !shooter);
+        gunGroup.visible = shooter && camMode === 'fps' && role === 'overseer';
+        document.getElementById('hud-overseer-panel').classList.toggle('hidden', !shooter);
+        document.getElementById('hud-crew-panel').classList.toggle('hidden', role === 'overseer');
+        document.getElementById('hud-rlgl').classList.toggle('hidden', currentMode !== 'rlgl');
+        document.getElementById('hud-weapon-label').textContent = (currentMode === 'battleroyale' || currentMode === 'overtheedge') ? 'MELEE / KICK' : 'PISTOL AMMO';
+      }
+      refreshRankUI();
+    }
+
+    function enterLobby() {
+      audio.ui();
+      role = 'crew';
+      mySymptomId = 'none';
+      buildMap('lobby');
+      const npcN = save.gfx === 'ultra' ? 64 : save.gfx === 'low' ? 24 : 48;
+      document.getElementById('lobby-npc-count').textContent = String(npcN);
+      spawnEntities(10, false);
+      player.x = 0; player.z = 5; player.yaw = 0; camYaw = 0; camPitch = 0.2;
+      showScreen('lobby');
+    }
+
+    function openLab() {
+      audio.ui();
+      role = 'crew';
+      mySymptomId = 'dance'; // Default Dance, NEVER drunk!
+      buildMap('mall');
+      spawnEntities(0, true);
+      player.x = 0; player.z = 0; player.yaw = 0; camYaw = 0; camPitch = 0.16; camDist = 4.2;
+      camMode = 'tps_follow';
+      document.getElementById('pill-camera-text').textContent = '3人称（追従）';
+      updateLabUI();
+      showScreen('lab');
+    }
+
+    function updateLabUI() {
+      document.getElementById('lab-obj-name').textContent = `${OBJECT_CATALOG[labObjIdx].name} (${labObjIdx + 1}/${OBJECT_CATALOG.length})`;
+      document.querySelectorAll('.lab-sym-btn').forEach(b => {
+        b.className = b.dataset.sym === mySymptomId
+          ? 'lab-sym-btn btn-amber px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap'
+          : 'lab-sym-btn btn-ghost px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap';
+      });
+    }
+
+    function beginMatch() {
+      audio.init();
+      currentMode = document.getElementById('lobby-mode').value;
+      const mapId = document.getElementById('lobby-map').value;
+      const sameOpt = document.getElementById('lobby-same-sym').value;
+      const pref = document.getElementById('lobby-role-pref').value;
+      role = pref === 'overseer' ? 'overseer' : pref === 'crew' ? 'crew' : (Math.random() < 0.28 ? 'overseer' : 'crew');
+      const ammoPref = document.getElementById('lobby-ammo-mode').value;
+      ammoInfinite = (ammoPref === 'infinite');
+      if (ammoInfinite) {
+        maxAmmo = 999;
+        ammoRechargeTime = 0;
+      } else if (ammoPref === 'generous') {
+        maxAmmo = currentMode === 'infection' ? 5 : 10;
+        ammoRechargeTime = 4.5;
+      } else if (ammoPref === 'hard') {
+        maxAmmo = currentMode === 'infection' ? 1 : 3;
+        ammoRechargeTime = 12.0;
+      } else {
+        maxAmmo = currentMode === 'infection' ? 3 : 6;
+        ammoRechargeTime = currentMode === 'infection' ? 6.0 : 7.0;
+      }
+      ammo = maxAmmo;
+      ammoRechargeTimer = 0;
+      shootCooldown = 0;
+      camMode = role === 'overseer' ? 'fps' : 'tps_follow';
+      document.getElementById('pill-camera-text').textContent = camMode === 'fps' ? '1人称' : '3人称（追従）';
+
+      // Authoritative symptom assignment (Fisher-Yates — never defaults to drunk!)
+      const pool = SYMPTOMS.map(s => s.id);
+      for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp; }
+      const sharedId = sameOpt === 'random' ? pool[0] : (sameOpt !== 'off' && isValidSymptomId(sameOpt) ? sameOpt : null);
+      mySymptomId = role === 'overseer' ? 'none' : (sharedId || pool[0]);
+      bigTarget = Math.random() > 0.5;
+
+      const assignments = {};
+      assignments[net.peerId] = mySymptomId;
+      let pIdx = 1;
+      net.peers.forEach((_, pid) => {
+        assignments[pid] = sharedId || pool[pIdx++ % pool.length];
+      });
+      if (net.isHost) net.broadcastRoundInit(assignments, currentMode, mapId, {});
+
+      buildMap(mapId);
+      const npcN = save.gfx === 'ultra' ? 64 : save.gfx === 'low' ? 24 : 48;
+      spawnEntities(npcN, false);
+      if (mySymptomId === 'randomobject') {
+        const list = mapId === 'hotel' ? OBJECT_CATALOG.filter(o => o.hotel).concat(OBJECT_CATALOG) : OBJECT_CATALOG;
+        setRigObject(player.rig, list[Math.floor(Math.random() * list.length)].id);
+      }
+
+      player.x = 0; player.z = 7; player.yaw = 0; camYaw = 0; camPitch = 0.2;
+      urge = 0; stamina = 100; bursting = false; rlglGreen = true; rlglTimer = 4.5;
+      stats = { hits: 0, misses: 0, relieves: 0 };
+      roundTimer = currentMode === 'rlgl' ? 180 : 150;
+      prepTimer = 2.8;
+
+      const sym = SYMPTOM_BY_ID[mySymptomId];
+      document.getElementById('prep-icon').textContent = sym ? sym.icon : '🔫';
+      document.getElementById('prep-name').textContent = sym ? sym.name : '監視員 (OVERSEER)';
+      document.getElementById('prep-role').textContent = role === 'overseer' ? '監視員 — 異常者を確保せよ' : '保菌者 (CREW) — 群衆に紛れろ';
+      document.getElementById('prep-desc').textContent = sym ? sym.desc : 'LMBで射撃、Rで点呼(Roll Call)、Lでライト。';
+      showScreen('prep');
+    }
+
+    // Remote round_init handler
+    net.onRoundInit = (m) => {
+      const assigned = m.assignments ? m.assignments[net.peerId] : undefined;
+      if (assigned && assigned !== 'none' && isValidSymptomId(assigned)) {
+        mySymptomId = assigned;
+        toast(`P2P同期完了: 割当症状 [${SYMPTOM_BY_ID[assigned].name}]`, 'emerald');
+      }
+      net.updateUI();
+    };
+
+    function renderAmmo() {
+      const pips = document.getElementById('hud-ammo-pips'); pips.innerHTML = '';
+      if (ammoInfinite) {
+        pips.innerHTML = '<span class="text-xs font-mono-tech font-bold text-emerald-300">∞ UNLIMITED</span>';
+        document.getElementById('hud-ammo-text').textContent = '∞ / ∞';
+      } else {
+        const displayMax = Math.min(maxAmmo, 12);
+        for (let i = 0; i < displayMax; i++) {
+          const s = document.createElement('span');
+          s.className = `w-2 h-4 sm:w-2.5 sm:h-5 rounded-sm transition-colors ${i < ammo ? 'bg-[#f5b841] shadow-[0_0_6px_rgba(245,184,65,0.45)]' : 'bg-white/15'}`;
+          pips.appendChild(s);
+        }
+        document.getElementById('hud-ammo-text').textContent = `${ammo} / ${maxAmmo}`;
+      }
+      const wrap = document.getElementById('hud-ammo-recharge-wrap');
+      if (wrap) {
+        const showRecharge = !ammoInfinite && role === 'overseer' && currentMode !== 'battleroyale' && currentMode !== 'overtheedge' && ammo < maxAmmo && ammoRechargeTime > 0;
+        wrap.classList.toggle('hidden', !showRecharge);
+      }
+    }
+
+    function shootOrKick() {
+      if (currentMode === 'battleroyale' || currentMode === 'overtheedge') {
+        audio.kick(); toast('ドロップキック！', 'amber'); return;
+      }
+      if (shootCooldown > 0) return;
+      if (!ammoInfinite && ammo <= 0) {
+        audio.emptyClick();
+        toast(ammoRechargeTimer > 0 ? `再装填中… あと ${ammoRechargeTimer.toFixed(1)}s` : '弾切れ！(カチッ)', 'red');
+        return;
+      }
+      shootCooldown = 0.32; // 連打による一瞬の弾切れを防止
+      if (!ammoInfinite) {
+        ammo--;
+        if (ammoRechargeTimer <= 0 && ammoRechargeTime > 0) ammoRechargeTimer = ammoRechargeTime;
+      }
+      renderAmmo(); audio.gunshot(); recoil = 0.14;
+      muzzle.visible = true; setTimeout(() => { muzzle.visible = false; }, 50);
+
+      const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+      let hit = null, minD = 42;
+      for (const a of actors) {
+        if (!a.alive) continue;
+        const d = Math.hypot(a.x - player.x, a.z - player.z);
+        if (d > minD) continue;
+        if (!world.hasLineOfSight(player.x, player.z, a.x, a.z)) continue;
+        const toA = new THREE.Vector3(a.x - player.x, 1.0, a.z - player.z).normalize();
+        if (dir.dot(toA) > 0.962) { minD = d; hit = a; }
+      }
+      if (hit) {
+        hit.alive = false; hit.rig.rootGroup.visible = false;
+        const hm = document.getElementById('hitmarker'); hm.classList.add('show'); setTimeout(() => hm.classList.remove('show'), 140);
+        if (hit.isCarrier) {
+          audio.hit(); stats.hits++;
+          let refunded = false;
+          if (!ammoInfinite && ammo < maxAmmo) {
+            ammo++; refunded = true;
+            if (ammo >= maxAmmo) ammoRechargeTimer = 0;
+            renderAmmo();
+          }
+          if (currentMode === 'rlgl') roundTimer += 2;
+          const bonus = [refunded ? '弾+1返還' : '', currentMode === 'rlgl' ? '+2s' : ''].filter(Boolean).join(' / ');
+          toast(bonus ? `保菌者を確保！ (${bonus})` : '保菌者を確保！', 'emerald');
+        } else {
+          stats.misses++;
+          if (currentMode === 'rlgl') roundTimer = Math.max(0, roundTimer - 2);
+          toast(currentMode === 'rlgl' ? '一般NPCを誤射… (-2s)' : '一般NPCを誤射…', 'red');
+        }
+      } else if (currentMode === 'rlgl') {
+        roundTimer = Math.max(0, roundTimer - 2);
+        toast('空振りペナルティ！ (-2s)', 'red');
+      }
+    }
+
+    // Build Lab Symptom Buttons & Encyclopedia & Ranks
+    const labSymBox = document.getElementById('lab-sym-buttons');
+    SYMPTOMS.forEach(s => {
+      const b = document.createElement('button');
+      b.dataset.sym = s.id;
+      b.className = 'lab-sym-btn btn-ghost px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap';
+      b.textContent = `${s.icon} ${s.name}`;
+      b.onclick = () => {
+        mySymptomId = s.id; bursting = false; audio.ui();
+        if (s.id === 'randomobject' && player.rig) setRigObject(player.rig, OBJECT_CATALOG[labObjIdx].id);
+        if (s.id === 'fart') audio.fart();
+        if (s.id === 'sneeze') audio.sneeze();
+        if (s.id === 'clapping') audio.clap();
+        if (s.id === 'humanlightbulb') audio.bulbZap();
+        updateLabUI();
+      };
+      labSymBox.appendChild(b);
+    });
+
+    const encGrid = document.getElementById('enc-grid');
+    SYMPTOMS.forEach(s => {
+      const d = document.createElement('div');
+      d.className = 'bg-white/5 border border-white/15 rounded-2xl p-3 flex items-start gap-3';
+      d.innerHTML = `<div class="text-3xl">${s.icon}</div><div><div class="font-bold text-sm">${s.name} <span class="text-[10px] font-mono-tech text-[#f5b841] ml-1">${s.diff}</span></div><p class="text-xs text-white/75 mt-0.5">${s.desc}</p></div>`;
+      encGrid.appendChild(d);
+    });
+
+    const ranksList = document.getElementById('ranks-list');
+    RANKS.forEach((r, i) => {
+      const d = document.createElement('div');
+      const unlocked = save.totalPts >= r.pts;
+      d.className = `flex items-center justify-between px-3 py-2 rounded-xl border ${unlocked ? 'border-[#f5b841]/50 bg-[#f5b841]/10' : 'border-white/10 bg-white/5 opacity-60'}`;
+      d.innerHTML = `<span class="font-bold">${i + 1}/15 ${r.name}</span><span class="font-mono-tech text-[#f5b841]">${r.pts.toLocaleString()} PTS</span>`;
+      ranksList.appendChild(d);
+    });
+
+    // Shop rendering
+    let shopCat = 'hats';
+    function renderShop() {
+      document.getElementById('shop-pts').textContent = `${save.pts.toLocaleString()} PTS`;
+      const g = document.getElementById('shop-grid'); g.innerHTML = '';
+      if (shopCat === 'crates') {
+        const b = document.createElement('button');
+        b.className = 'col-span-full btn-amber py-5 rounded-2xl text-base font-black';
+        b.textContent = '📦 ミステリークレートを開封 (3,000 PTS) — 天井あり！';
+        b.onclick = () => {
+          if (save.pts < 3000) { toast('PTSが足りません', 'red'); return; }
+          save.pts -= 3000; audio.crateChime();
+          const pool = HATS.concat(SKINS, DANCES).filter(x => x.price > 0);
+          const pick = pool[Math.floor(Math.random() * pool.length)];
+          if (HATS.some(h => h.id === pick.id) && !save.ownedHats.includes(pick.id)) save.ownedHats.push(pick.id);
+          if (SKINS.some(s => s.id === pick.id) && !save.ownedSkins.includes(pick.id)) save.ownedSkins.push(pick.id);
+          if (DANCES.some(d => d.id === pick.id) && !save.ownedDances.includes(pick.id)) save.ownedDances.push(pick.id);
+          toast(`開封結果: ${pick.name} (${pick.rarity})！`, 'emerald');
+          persist(); renderShop(); refreshRankUI();
+        };
+        g.appendChild(b); return;
+      }
+      const list = shopCat === 'hats' ? HATS : shopCat === 'skins' ? SKINS : DANCES;
+      const owned = shopCat === 'hats' ? save.ownedHats : shopCat === 'skins' ? save.ownedSkins : save.ownedDances;
+      const eq = shopCat === 'hats' ? save.hat : shopCat === 'skins' ? save.skin : save.dance;
+      list.forEach(it => {
+        const isO = owned.includes(it.id), isE = eq === it.id;
+        const b = document.createElement('button');
+        b.className = `rounded-xl p-3 text-left border ${isE ? 'border-[#f5b841] bg-[#f5b841]/20' : 'border-white/15 bg-white/5 hover:border-white/40'}`;
+        b.innerHTML = `<div class="text-xs font-bold">${it.name}</div><div class="text-[10px] font-mono-tech mt-1 ${isE ? 'text-[#f5b841]' : isO ? 'text-emerald-300' : 'text-white/60'}">${isE ? '装備中' : isO ? '所持' : it.price.toLocaleString() + ' PTS'}</div>`;
+        b.onclick = () => {
+          if (isO) {
+            if (shopCat === 'hats') save.hat = it.id;
+            else if (shopCat === 'skins') { save.skin = it.id; applyGunSkin(); }
+            else save.dance = it.id;
+            audio.ui();
+          } else if (save.pts >= it.price) {
+            save.pts -= it.price; owned.push(it.id); audio.hit();
+            toast(`${it.name} 購入完了！`, 'emerald');
+          } else {
+            toast('PTSが足りません', 'red');
+          }
+          persist(); renderShop(); refreshRankUI();
+        };
+        g.appendChild(b);
+      });
+    }
+
+    // Diagnostics Table Updater (+ FPS / Draw Calls / Triangles / Colliders)
+    function openDiag() {
+      net.updateUI();
+      document.getElementById('diag-calls').textContent = String(renderer.info.render.calls);
+      document.getElementById('diag-tris').textContent = String(renderer.info.render.triangles);
+      document.getElementById('diag-colliders').textContent = String(world.colliders.length);
+      const tb = document.getElementById('diag-tbody'); tb.innerHTML = '';
+      const selfRow = document.createElement('tr');
+      selfRow.innerHTML = `<td class="p-2 text-[#f5b841]">あなた</td><td class="p-2">${role}</td><td class="p-2">${mySymptomId}</td><td class="p-2">${mySymptomId}</td><td class="p-2 text-emerald-400">OK</td>`;
+      tb.appendChild(selfRow);
+      net.peers.forEach((p) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td class="p-2">${p.name}</td><td class="p-2">${p.role}</td><td class="p-2">${p.assignedSymptom}</td><td class="p-2">${p.recvSymptom}</td><td class="p-2 text-emerald-400">OK</td>`;
+        tb.appendChild(tr);
+      });
+      document.getElementById('modal-diag').classList.remove('hidden');
+    }
+
+    // UI Event Bindings
+    document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => document.getElementById(b.dataset.close).classList.add('hidden'));
+    document.getElementById('btn-quickplay').onclick = enterLobby;
+    document.getElementById('btn-open-lab-title').onclick = openLab;
+    document.getElementById('btn-lobby-lab').onclick = openLab;
+    document.getElementById('btn-pause-lab').onclick = () => { document.getElementById('modal-pause').classList.add('hidden'); openLab(); };
+    document.getElementById('btn-lab-exit').onclick = enterLobby;
+    document.getElementById('btn-lab-burst').onclick = () => { bursting = !bursting; toast(bursting ? '発作100%状態 ON' : '発作100%状態 OFF', 'amber'); };
+    document.getElementById('btn-lab-rand-obj').onclick = () => { labObjIdx = Math.floor(Math.random() * OBJECT_CATALOG.length); mySymptomId = 'randomobject'; if (player.rig) setRigObject(player.rig, OBJECT_CATALOG[labObjIdx].id); updateLabUI(); };
+    document.getElementById('btn-lab-obj-prev').onclick = () => { labObjIdx = (labObjIdx - 1 + OBJECT_CATALOG.length) % OBJECT_CATALOG.length; mySymptomId = 'randomobject'; if (player.rig) setRigObject(player.rig, OBJECT_CATALOG[labObjIdx].id); updateLabUI(); };
+    document.getElementById('btn-lab-obj-next').onclick = () => { labObjIdx = (labObjIdx + 1) % OBJECT_CATALOG.length; mySymptomId = 'randomobject'; if (player.rig) setRigObject(player.rig, OBJECT_CATALOG[labObjIdx].id); updateLabUI(); };
+    document.getElementById('lab-scale-slider').oninput = (e) => { const v = parseFloat(e.target.value); document.getElementById('lab-scale-val').textContent = v.toFixed(2) + '×'; if (player.rig) { player.rig.sizeMode = 'normal'; player.rig.customScale = v; } };
+    document.querySelectorAll('.lab-sz').forEach(b => b.onclick = () => { if (player.rig) { player.rig.sizeMode = b.dataset.sz; player.rig.customScale = 1.0; } });
+
+    // P2P room modal triggers
+    document.getElementById('btn-host-room').onclick = () => {
+      net.openRoom(genCode(6), true);
+      enterLobby();
+      toast(`新規ルーム作成: ${net.roomCode}`, 'emerald');
+    };
+    document.getElementById('btn-join-room').onclick = () => document.getElementById('modal-p2p').classList.remove('hidden');
+    document.getElementById('btn-lobby-p2p').onclick = () => document.getElementById('modal-p2p').classList.remove('hidden');
+    document.getElementById('btn-copy-room').onclick = () => copyText(net.roomCode);
+    document.getElementById('btn-create-new-room').onclick = () => {
+      net.openRoom(genCode(6), true);
+      document.getElementById('modal-p2p').classList.add('hidden');
+      if (screenState === 'title') enterLobby();
+      toast(`ホストルーム作成: ${net.roomCode}`, 'emerald');
+    };
+    document.getElementById('btn-do-join-code').onclick = () => {
+      const code = document.getElementById('input-join-code').value.trim().toUpperCase();
+      if (!code) { toast('ルームコードを入力してください', 'red'); return; }
+      net.openRoom(code, false);
+      document.getElementById('modal-p2p').classList.add('hidden');
+      if (screenState === 'title') enterLobby();
+      toast(`ルーム参加: ${net.roomCode}`, 'emerald');
+    };
+
+    document.getElementById('pill-camera').onclick = cycleCamera;
+    document.getElementById('pill-diag').onclick = openDiag;
+    document.getElementById('btn-lobby-diag').onclick = openDiag;
+    document.getElementById('btn-pause-diag').onclick = () => { document.getElementById('modal-pause').classList.add('hidden'); openDiag(); };
+    document.getElementById('btn-diag-resync').onclick = () => { net.updateUI(); openDiag(); toast('状態を最新同期しました', 'emerald'); };
+    document.getElementById('btn-diag-hitboxes').onclick = (e) => {
+      const next = !world.debugGroup.visible;
+      world.debugGroup.visible = next;
+      if (next) world.rebuildDebug();
+      e.target.textContent = `当たり判定表示: ${next ? 'ON' : 'OFF'}`;
+    };
+    document.getElementById('btn-sdp-offer').onclick = async () => { try { document.getElementById('sdp-box').value = await net.createOffer(); toast('Offer生成完了', 'emerald'); } catch (e) { toast('失敗: ' + e.message, 'red'); } };
+    document.getElementById('btn-sdp-accept-offer').onclick = async () => { try { document.getElementById('sdp-box').value = await net.acceptOffer(document.getElementById('sdp-box').value); toast('Answer生成完了', 'emerald'); } catch (e) { toast('失敗: ' + e.message, 'red'); } };
+    document.getElementById('btn-sdp-apply-answer').onclick = async () => { try { await net.applyAnswer(document.getElementById('sdp-box').value); toast('接続完了！', 'emerald'); } catch (e) { toast('失敗: ' + e.message, 'red'); } };
+
+    document.querySelectorAll('.p2p-tab').forEach(b => b.onclick = () => {
+      document.querySelectorAll('.p2p-tab').forEach(x => x.className = 'p2p-tab flex-1 py-1.5 text-xs font-bold rounded-lg text-white/70');
+      b.className = 'p2p-tab flex-1 py-1.5 text-xs font-bold rounded-lg bg-[#f5b841] text-black';
+      document.getElementById('p2p-tab-code').classList.toggle('hidden', b.dataset.p2pTab !== 'code');
+      document.getElementById('p2p-tab-sdp').classList.toggle('hidden', b.dataset.p2pTab !== 'sdp');
+    });
+
+    document.getElementById('btn-lobby-back').onclick = () => showScreen('title');
+    document.getElementById('btn-lobby-start').onclick = beginMatch;
+    document.getElementById('btn-open-shop').onclick = () => { document.getElementById('modal-shop').classList.remove('hidden'); renderShop(); };
+    document.getElementById('btn-lobby-shop').onclick = () => { document.getElementById('modal-shop').classList.remove('hidden'); renderShop(); };
+    document.querySelectorAll('.shop-cat').forEach(b => b.onclick = () => {
+      document.querySelectorAll('.shop-cat').forEach(x => x.className = 'shop-cat px-3 py-1.5 rounded-lg text-xs font-bold btn-ghost');
+      b.className = 'shop-cat px-3 py-1.5 rounded-lg text-xs font-bold bg-[#f5b841] text-black';
+      shopCat = b.dataset.shopCat; renderShop();
+    });
+    document.getElementById('btn-open-enc').onclick = () => document.getElementById('modal-enc').classList.remove('hidden');
+    document.getElementById('btn-open-ranks').onclick = () => document.getElementById('modal-ranks').classList.remove('hidden');
+    document.getElementById('btn-open-settings').onclick = () => document.getElementById('modal-settings').classList.remove('hidden');
+    document.getElementById('btn-pause-settings').onclick = () => document.getElementById('modal-settings').classList.remove('hidden');
+    document.getElementById('btn-resume').onclick = () => { document.getElementById('modal-pause').classList.add('hidden'); screenState = 'playing'; };
+    document.getElementById('btn-pause-lobby').onclick = () => { document.getElementById('modal-pause').classList.add('hidden'); enterLobby(); };
+    document.getElementById('btn-res-lobby').onclick = enterLobby;
+    document.getElementById('btn-res-again').onclick = beginMatch;
+
+    // Settings UI sync from save
+    document.getElementById('set-gfx').value = save.gfx;
+    document.getElementById('val-gfx').textContent = save.gfx === 'ultra' ? 'ウルトラ' : save.gfx === 'low' ? '軽量' : 'バランス';
+    document.getElementById('set-vol-bgm').value = Math.round(save.volBgm * 100);
+    document.getElementById('val-vol-bgm').textContent = `${Math.round(save.volBgm * 100)}%`;
+    document.getElementById('set-vol-sfx').value = Math.round(save.volSfx * 100);
+    document.getElementById('val-vol-sfx').textContent = `${Math.round(save.volSfx * 100)}%`;
+    document.getElementById('set-vol-sym').value = Math.round(save.volSym * 100);
+    document.getElementById('val-vol-sym').textContent = `${Math.round(save.volSym * 100)}%`;
+    document.getElementById('set-sens').value = save.sens;
+    document.getElementById('val-sens').textContent = save.sens.toFixed(1);
+    document.getElementById('set-crt').checked = !!save.crt;
+    document.getElementById('fx-vignette').classList.toggle('fx-off', !save.crt);
+    document.getElementById('fx-grain').classList.toggle('fx-off', !save.crt);
+    document.getElementById('set-streamer').checked = !!save.streamer;
+
+    document.getElementById('set-gfx').onchange = (e) => {
+      save.gfx = e.target.value;
+      document.getElementById('val-gfx').textContent = e.target.options[e.target.selectedIndex].text.split(' ')[0];
+      applyQualitySettings();
+      persist();
+    };
+    document.getElementById('set-vol-bgm').oninput = (e) => { save.volBgm = e.target.value / 100; document.getElementById('val-vol-bgm').textContent = `${e.target.value}%`; audio.applyVol(); persist(); };
+    document.getElementById('set-vol-sfx').oninput = (e) => { save.volSfx = e.target.value / 100; document.getElementById('val-vol-sfx').textContent = `${e.target.value}%`; audio.applyVol(); persist(); };
+    document.getElementById('set-vol-sym').oninput = (e) => { save.volSym = e.target.value / 100; document.getElementById('val-vol-sym').textContent = `${e.target.value}%`; audio.applyVol(); persist(); };
+    document.getElementById('set-sens').oninput = (e) => { save.sens = parseFloat(e.target.value); document.getElementById('val-sens').textContent = save.sens.toFixed(1); persist(); };
+    document.getElementById('set-crt').onchange = (e) => { save.crt = e.target.checked; document.getElementById('fx-vignette').classList.toggle('fx-off', !save.crt); document.getElementById('fx-grain').classList.toggle('fx-off', !save.crt); persist(); };
+    document.getElementById('set-streamer').onchange = (e) => { save.streamer = e.target.checked; net.updateUI(); persist(); };
+
+    // IME-safe Chat
+    const chatInput = document.getElementById('chat-input');
+    const chatLog = document.getElementById('chat-log');
+    function addChat(who, text) {
+      const d = document.createElement('div');
+      d.className = 'glass rounded-lg px-2 py-1 text-white/90';
+      d.innerHTML = `<b class="text-[#f5b841]">${String(who).replace(/</g,'&lt;')}:</b> ${String(text).replace(/</g,'&lt;')}`;
+      chatLog.appendChild(d); chatLog.scrollTop = chatLog.scrollHeight;
+    }
+    net.onChat = addChat;
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter' && chatInput.value.trim()) {
+        const msg = chatInput.value.trim();
+        addChat('あなた', msg);
+        net.send({ type: 'chat', name: net.name, text: msg });
+        chatInput.value = ''; chatInput.classList.add('hidden'); chatInput.blur();
+      } else if (e.key === 'Escape') { chatInput.classList.add('hidden'); chatInput.blur(); }
+    });
+
+    // Keyboard & Pointer Input (Guaranteed 3rd-person body turning!)
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement === chatInput || document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') return;
+      keys[e.code] = true;
+      if (e.code === 'Enter' && screenState === 'title') { enterLobby(); return; }
+      if (e.code === 'AltLeft' || e.code === 'AltRight') altHeld = true;
+      if (e.code === 'KeyZ' && screenState !== 'title') cycleCamera();
+      if (e.code === 'KeyL') flashlight.intensity = flashlight.intensity > 0 ? 0 : 2.8;
+      if (e.code === 'KeyJ') document.getElementById('modal-enc').classList.toggle('hidden');
+      if (e.code === 'KeyT' && screenState !== 'title') { e.preventDefault(); chatInput.classList.remove('hidden'); chatInput.focus(); }
+      if (e.code === 'KeyF') saluting = true;
+      if (e.code === 'KeyC') holdingIn = true;
+      if (e.code === 'KeyQ' && screenState === 'playing' && role === 'crew') {
+        relieving = true; urge = Math.max(0, urge - 18); stats.relieves++;
+      }
+      if (e.code === 'KeyR' && screenState === 'playing' && role === 'overseer') { audio.whistle(); toast('点呼 (ROLL CALL)! 全員敬礼せよ', 'amber'); }
+      if (e.code === 'KeyE' && screenState === 'lobby') {
+        for (const it of interactables) if (Math.hypot(player.x - it.x, player.z - it.z) < 2.8) it.action();
+      }
+      if (e.code === 'Escape' && screenState === 'playing') {
+        screenState = 'paused'; document.getElementById('modal-pause').classList.remove('hidden');
+        if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+      if (e.code === 'AltLeft' || e.code === 'AltRight') altHeld = false;
+      if (e.code === 'KeyF') saluting = false;
+      if (e.code === 'KeyC') holdingIn = false;
+      if (e.code === 'KeyQ') relieving = false;
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      pLock = (document.pointerLockElement === canvas);
+    });
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight, false);
+    });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      audio.init(); dragging = true; lmx = e.clientX; lmy = e.clientY;
+      if (screenState === 'playing' && e.button === 0 && (role === 'overseer' || currentMode === 'battleroyale' || currentMode === 'overtheedge')) {
+        if (!pLock && canvas.requestPointerLock) { try { canvas.requestPointerLock(); } catch (err) {} }
+        shootOrKick();
+      }
+    });
+    window.addEventListener('pointerup', () => { dragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      const dx = pLock ? e.movementX : (dragging ? e.clientX - lmx : 0);
+      const dy = pLock ? e.movementY : (dragging ? e.clientY - lmy : 0);
+      lmx = e.clientX; lmy = e.clientY;
+      if (dx === 0 && dy === 0) return;
+
+      // VERIFIED RIGHT-HANDED MATH: mouse RIGHT (dx > 0) decreases yaw!
+      const yawDelta = -dx * 0.0055 * save.sens;
+      const pitchDelta = dy * 0.004 * save.sens;
+      camYaw += yawDelta;
+      camPitch = Math.max(-0.2, Math.min(0.82, camPitch + pitchDelta));
+
+      // In follow mode & FPS, IMMEDIATELY rotate player body yaw!
+      if (camMode !== 'tps_free' && !altHeld && screenState !== 'title') {
+        player.yaw = camYaw;
+        if (player.rig) player.rig.rootGroup.rotation.y = player.yaw;
+      }
+    });
+    canvas.addEventListener('wheel', (e) => {
+      if (mySymptomId === 'randomobject' && player.rig) {
+        player.rig.propYaw += e.deltaY * 0.004;
+      } else {
+        camDist = Math.max(2.0, Math.min(9.0, camDist + e.deltaY * 0.003));
+      }
+    }, { passive: true });
+
+    // Main Render Loop (Single RAF, pooled particles, CollisionWorld, Camera anti-clip, LOD)
+    let lastT = performance.now(), titleOrbit = 0, frameCount = 0, fpsAccum = 0, fpsCount = 0;
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - lastT) / 1000);
+      lastT = now;
+      const t = now * 0.001;
+      frameCount++; fpsAccum += dt; fpsCount++;
+      if (fpsAccum >= 0.5) {
+        const fpsEl = document.getElementById('diag-fps');
+        if (fpsEl) fpsEl.textContent = String(Math.round(fpsCount / fpsAccum));
+        fpsAccum = 0; fpsCount = 0;
+      }
+      if (save.gfx !== 'low' && frameCount % 3 === 0) renderer.shadowMap.needsUpdate = true;
+
+      // Animated map props (windmill blades etc.)
+      for (let i = 0; i < animMapProps.length; i++) {
+        const ap = animMapProps[i];
+        if (ap.rotZ) ap.obj.rotation.z += ap.rotZ * dt;
+      }
+
+      if (screenState === 'title') {
+        titleOrbit += dt * 0.14;
+        camera.position.set(Math.sin(titleOrbit) * 12, 2.6, Math.cos(titleOrbit) * 12);
+        camera.lookAt(0, 1.3, 0);
+      }
+
+      if (screenState === 'prep') {
+        prepTimer -= dt;
+        document.getElementById('prep-timer').textContent = Math.max(0, prepTimer).toFixed(1);
+        if (prepTimer <= 0) {
+          const sym = SYMPTOM_BY_ID[mySymptomId];
+          document.getElementById('hud-mode-label').textContent = currentMode.toUpperCase();
+          document.getElementById('hud-role-badge').textContent = role === 'overseer' ? '監視員' : '保菌者';
+          if (sym) {
+            document.getElementById('hud-sym-icon').textContent = sym.icon;
+            document.getElementById('hud-sym-name').textContent = sym.name;
+            document.getElementById('hud-prop-hint').classList.toggle('hidden', mySymptomId !== 'randomobject');
+          }
+          renderAmmo();
+          showScreen('playing');
+        }
+      }
+
+      // Keyboard Yaw Assist (ArrowLeft / ArrowRight)
+      if (keys['ArrowLeft'] || keys['ArrowRight']) {
+        const turn = ((keys['ArrowLeft'] ? 1 : 0) - (keys['ArrowRight'] ? 1 : 0)) * 2.2 * dt;
+        camYaw += turn;
+        if (camMode !== 'tps_free' && !altHeld) {
+          player.yaw = camYaw;
+          if (player.rig) player.rig.rootGroup.rotation.y = player.yaw;
+        }
+      }
+
+      // VERIFIED FORWARD / RIGHT BASIS FOR +Z CHARACTER
+      const fwdX = Math.sin(player.yaw), fwdZ = Math.cos(player.yaw);
+      const rgtX = -Math.cos(player.yaw), rgtZ = Math.sin(player.yaw);
+
+      if (screenState === 'lab' && player.rig) {
+        if (mySymptomId === 'beatbox') { beatAccum += dt; if (beatAccum > 0.25) { beatAccum = 0; audio.beat808(beatStep++); } }
+        player.rig.rootGroup.position.set(0, 0, 0);
+        player.rig.rootGroup.rotation.y = player.yaw;
+        const deg = Math.round((((-player.yaw * 180) / Math.PI) % 360 + 360) % 360);
+        document.getElementById('lab-yaw-readout').textContent = `${deg}°`;
+        animateRig(player.rig, t, 0, mySymptomId, 65, { forceLab: true, bursting, bigTarget }, player);
+        if (compareNPC) animateRig(compareNPC, t, 0, 'none', 0, {}, null);
+
+        const cFwdX = Math.sin(camYaw), cFwdZ = Math.cos(camYaw);
+        const cx = -cFwdX * Math.cos(camPitch) * camDist;
+        const cy = 1.25 + Math.sin(camPitch) * camDist;
+        const cz = -cFwdZ * Math.cos(camPitch) * camDist;
+        camera.position.set(cx, cy, cz);
+        camera.lookAt(0, 1.0, 0);
+      }
+
+      if (screenState === 'lobby' || screenState === 'playing') {
+        let mF = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+        let mR = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+        const sprinting = (keys['ShiftLeft'] || keys['ShiftRight']) && (mySymptomId === 'randomobject' || stamina > 2);
+        const spd = sprinting ? 6.6 : 4.0;
+
+        if (mF !== 0 || mR !== 0) {
+          const len = Math.hypot(mF, mR); mF /= len; mR /= len;
+          player.x += (fwdX * mF + rgtX * mR) * spd * dt;
+          player.z += (fwdZ * mF + rgtZ * mR) * spd * dt;
+          const fy = world.getFloorHeight(player.x, player.z, 0);
+          world.resolve(player, 0.42, fy);
+          player.x = Math.max(-MAP_HALF + 1.2, Math.min(MAP_HALF - 1.2, player.x));
+          player.z = Math.max(-MAP_HALF + 1.2, Math.min(MAP_HALF - 1.2, player.z));
+          if (sprinting && mySymptomId !== 'randomobject') stamina = Math.max(0, stamina - 22 * dt);
+        } else {
+          stamina = Math.min(100, stamina + 18 * dt);
+        }
+        const playerFloorY = world.getFloorHeight(player.x, player.z, 0);
+
+        if (player.rig) {
+          player.rig.rootGroup.position.set(player.x, playerFloorY, player.z);
+          player.rig.rootGroup.rotation.y = player.yaw;
+          player.rig.rootGroup.visible = !(camMode === 'fps' && screenState === 'playing');
+          animateRig(player.rig, t, (mF !== 0 || mR !== 0) ? spd : 0, mySymptomId, urge, { relieving, bursting, saluting, bigTarget }, player);
+        }
+
+        // Camera Positioning with 3rd-Person Anti-Clip!
+        recoil *= 0.84;
+        gunGroup.position.z = -0.44 + recoil;
+        if (camMode === 'fps' && screenState === 'playing') {
+          camera.position.set(player.x, playerFloorY + 1.56, player.z);
+          camera.lookAt(player.x + fwdX * 5, playerFloorY + 1.56 - Math.sin(camPitch) * 2.5, player.z + fwdZ * 5);
+        } else {
+          const cFwdX = Math.sin(camYaw), cFwdZ = Math.cos(camYaw);
+          const headY = playerFloorY + 1.48;
+          const tx = player.x - cFwdX * Math.cos(camPitch) * camDist;
+          const tz = player.z - cFwdZ * Math.cos(camPitch) * camDist;
+          const frac = world.clipCamera(player.x, player.z, tx, tz);
+          const cx = player.x + (tx - player.x) * frac;
+          const cz = player.z + (tz - player.z) * frac;
+          const cy = headY + Math.sin(camPitch) * camDist * 0.72 * frac;
+          camera.position.set(cx, Math.max(playerFloorY + 0.55, cy), cz);
+          camera.lookAt(player.x + cFwdX * 2.5, playerFloorY + 1.22, player.z + cFwdZ * 2.5);
+        }
+
+        // Periodic P2P state broadcast (throttled ~12Hz)
+        if (now - lastStateSend > 85 && net.peers.size > 0) {
+          lastStateSend = now;
+          net.send({ type: 'state', from: net.peerId, name: net.name, x: player.x, z: player.z, yaw: player.yaw, role, symId: mySymptomId });
+        }
+
+        // Lobby Interact Check
+        if (screenState === 'lobby') {
+          const near = interactables.find(it => Math.hypot(player.x - it.x, player.z - it.z) < 2.8);
+          const pill = document.getElementById('lobby-interact-pill');
+          pill.classList.toggle('hidden', !near);
+          if (near) document.getElementById('lobby-interact-text').textContent = near.label;
+        }
+
+        // Playing timers & symptom gauge
+        if (screenState === 'playing') {
+          shootCooldown = Math.max(0, shootCooldown - dt);
+          roundTimer -= dt;
+          const mm = String(Math.floor(Math.max(0, roundTimer) / 60)).padStart(2, '0');
+          const ss = String(Math.floor(Math.max(0, roundTimer) % 60)).padStart(2, '0');
+          document.getElementById('hud-timer').textContent = `${mm}:${ss}`;
+          const surgeOn = roundTimer <= 30 && document.getElementById('opt-surge').checked;
+          document.getElementById('hud-event-banner').classList.toggle('hidden', !surgeOn);
+
+          // RLGL Cycle
+          if (currentMode === 'rlgl') {
+            rlglTimer -= dt;
+            if (rlglTimer <= 0) {
+              rlglGreen = !rlglGreen;
+              rlglTimer = rlglGreen ? (3.5 + Math.random() * 2.5) : (2.2 + Math.random() * 1.4);
+              const eye = document.getElementById('rlgl-eye');
+              const txt = document.getElementById('rlgl-text');
+              if (rlglGreen) {
+                eye.className = 'w-8 h-8 rounded-full bg-emerald-500 shadow-[0_0_16px_#10b981] flex items-center justify-center text-lg';
+                txt.textContent = 'だるまさんが… (進め！)';
+                txt.className = 'text-sm font-black text-emerald-300';
+              } else {
+                eye.className = 'w-8 h-8 rounded-full bg-[#ff4655] shadow-[0_0_16px_#ff4655] flex items-center justify-center text-lg';
+                txt.textContent = 'ころんだ！ (止まれ！)';
+                txt.className = 'text-sm font-black text-red-300';
+              }
+            }
+          }
+
+          if (role === 'crew') {
+            if (mySymptomId === 'beatbox' && (bursting || relieving)) {
+              beatAccum += dt;
+              if (beatAccum > 0.25) { beatAccum = 0; audio.beat808(beatStep++); }
+            }
+            if (bursting) {
+              burstTimer -= dt;
+              if (burstTimer <= 0) { bursting = false; urge = 0; }
+            } else {
+              const curve = 1.0 + (urge / 100) * 1.4;
+              const mult = holdingIn ? 0.35 : (surgeOn ? 2.0 : (sprinting ? 1.5 : 1.0));
+              urge = Math.min(100, urge + 3.2 * curve * mult * dt);
+              if (urge >= 100) {
+                bursting = true; burstTimer = 4.5;
+                if (mySymptomId === 'fart') audio.fart();
+                if (mySymptomId === 'sneeze') audio.sneeze();
+                if (mySymptomId === 'clapping') audio.clap();
+                if (mySymptomId === 'humanlightbulb') audio.bulbZap();
+              }
+            }
+            document.getElementById('hud-sym-pct').textContent = `${Math.round(urge)}%`;
+            document.getElementById('hud-sym-bar').style.width = `${urge}%`;
+            document.getElementById('hud-stamina-bar').style.width = `${stamina}%`;
+            const stB = document.getElementById('hud-stability-badge');
+            const unstable = urge >= 65 || bursting;
+            stB.textContent = unstable ? 'UNSTABLE' : 'STABLE';
+            stB.className = unstable
+              ? 'text-[11px] font-mono-tech font-black px-2 py-0.5 rounded bg-[#ff4655]/25 text-red-300 border border-[#ff4655]/60 animate-pulse'
+              : 'text-[11px] font-mono-tech font-black px-2 py-0.5 rounded bg-emerald-500/25 text-emerald-300 border border-emerald-400/50';
+            document.getElementById('danger-pulse').classList.toggle('active', unstable);
+          } else if (!ammoInfinite && ammoRechargeTime > 0 && currentMode !== 'battleroyale' && currentMode !== 'overtheedge') {
+            if (ammo < maxAmmo) {
+              ammoRechargeTimer -= dt;
+              if (ammoRechargeTimer <= 0) {
+                ammo++;
+                audio.reloadClick();
+                ammoRechargeTimer = ammo < maxAmmo ? ammoRechargeTime : 0;
+                renderAmmo();
+                toast('弾を1発自動補充しました (+1)', 'emerald');
+              } else {
+                const pct = Math.min(100, Math.max(0, ((ammoRechargeTime - ammoRechargeTimer) / ammoRechargeTime) * 100));
+                const bar = document.getElementById('hud-ammo-recharge-bar');
+                const txt = document.getElementById('hud-ammo-recharge-text');
+                if (bar) bar.style.width = `${pct}%`;
+                if (txt) txt.textContent = `再装填中 ${ammoRechargeTimer.toFixed(1)}s`;
+              }
+            }
+          }
+          document.getElementById('hud-survivors').textContent = String(actors.filter(a => a.alive && a.isCarrier).length + (role === 'crew' ? 1 : 0));
+
+          if (roundTimer <= 0) {
+            const reward = role === 'crew' ? 420 : stats.hits * 180 + 120;
+            save.pts += reward; save.totalPts += reward; persist();
+            document.getElementById('res-title').textContent = role === 'crew' ? '生存勝利！' : '時間切れ';
+            document.getElementById('res-pts').textContent = `+${reward} PTS`;
+            document.getElementById('res-scoreboard').innerHTML = `<div class="flex justify-between font-bold text-[#f5b841]"><span>👑 あなた (${role})</span><span>${reward} PTS</span></div>`;
+            showScreen('results');
+          }
+        }
+      }
+
+      // Sync & Render Remote P2P Peers
+      net.peers.forEach((p) => {
+        if (!p.rig) {
+          p.rig = createRig(p.role === 'overseer', 'none');
+          remoteGroup.add(p.rig.rootGroup);
+        }
+        p.rig.rootGroup.position.set(p.x, world.getFloorHeight(p.x, p.z, 0), p.z);
+        p.rig.rootGroup.rotation.y = p.yaw;
+        animateRig(p.rig, t, 0, p.symId, 40, {}, p);
+      });
+
+      // Smart AI NPCs with CollisionWorld push-out & Distance Animation LOD
+      for (let i = 0; i < actors.length; i++) {
+        const a = actors[i];
+        if (!a.alive) continue;
+        a.phase += dt;
+        const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz);
+        if (d < 0.8) {
+          a.wait -= dt;
+          if (a.wait <= 0) { a.tx = (Math.random() - 0.5) * (MAP_HALF * 1.45); a.tz = (Math.random() - 0.5) * (MAP_HALF * 1.45); a.wait = 1 + Math.random() * 2; }
+        } else {
+          a.x += (dx / d) * a.speed * dt;
+          a.z += (dz / d) * a.speed * dt;
+          if (world.resolve(a, 0.42, 0)) { a.tx = (Math.random() - 0.5) * (MAP_HALF * 1.4); a.tz = (Math.random() - 0.5) * (MAP_HALF * 1.4); }
+          a.yaw = Math.atan2(dx, dz);
+        }
+        a.rig.rootGroup.position.set(a.x, 0, a.z);
+        a.rig.rootGroup.rotation.y = a.yaw;
+        const camDistSq = (a.x - camera.position.x) ** 2 + (a.z - camera.position.z) ** 2;
+        if (camDistSq < 784 || (frameCount + i) % 3 === 0) {
+          animateRig(a.rig, a.phase, d >= 0.8 ? a.speed : 0, a.symId, 55, { forceLab: a.isCarrier && a.symId === 'moonwalk', bigTarget: a.bigTarget }, a);
+        }
+      }
+
+      // Pooled THREE.Points Particle Update (zero allocations!)
+      for (let i = 0; i < MAX_PARTICLES; i++) {
+        if (pLife[i] <= 0) { pPos[i * 3 + 1] = -999; continue; }
+        pLife[i] -= dt;
+        const i3 = i * 3;
+        pPos[i3] += pVel[i3] * dt;
+        pPos[i3 + 1] += pVel[i3 + 1] * dt;
+        pPos[i3 + 2] += pVel[i3 + 2] * dt;
+      }
+      pGeo.attributes.position.needsUpdate = true;
+
+      renderer.render(scene, camera);
+    }
+
+    // Boot
+    window.addEventListener('load', () => {
+      buildMap('backrooms');
+      spawnEntities(18, false);
+      refreshRankUI();
+      net.updateUI();
+      requestAnimationFrame(loop);
+    });
+  })();
+  </script>
+</body>
+</html>
